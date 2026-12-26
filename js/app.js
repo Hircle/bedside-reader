@@ -2,18 +2,14 @@ import * as db from './db.js';
 import { ImportError } from './blocks.js';
 import { Reader, drawPlainCover } from './reader.js';
 import { FONTS } from './layout.js';
-import { THEMES, settings, change } from './settings.js';
+import { THEMES, settings, change, keepTime, setEvening, setEveTheme } from './settings.js';
+import { $, el, switchLine } from './ui.js';
 import { duneWords, isDune, lookUp } from './dictionary.js';
+import { noteText } from './notes.js';
+import { findSheet } from './find-sheet.js';
+import { claimWaiting, showBackup } from './backup.js';
+import { minutesFor, pageTurned, pauseClock } from './pace.js';
 import { welcomeBook } from './welcome.js';
-
-const $ = id => document.getElementById(id);
-// Text from books always goes in as text, never as markup.
-function el(tag, props = {}, ...kids) {
-  const e = Object.assign(document.createElement(tag), props);
-  for (const [k, v] of Object.entries(props.attrs ?? {})) e.setAttribute(k, v);
-  e.append(...kids.filter(k => k != null));
-  return e;
-}
 
 let books = [];
 const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -40,6 +36,15 @@ function matchEdges() {
   const edge = `rgb(${dimmed})`;
   document.documentElement.style.setProperty('--edge', edge);
   document.querySelector('meta[name=theme-color]').content = edge;
+}
+
+// Colours change for the evening only when the app opens, comes back, or has just turned a page.
+function checkEvening() {
+  if (!keepTime()) return;
+  applyTheme();
+  if (view.hidden) return;
+  reader.applyTheme();
+  if ($('look').classList.contains('open')) showLook();
 }
 
 function measureGap() {
@@ -103,10 +108,13 @@ async function importFiles(files) {
       };
       const twin = books.find(b => b.kind === kind && b.size === book.size && b.title === book.title);
       if (twin) { busy.box.remove(); notice(`${book.title} is already in your library.`); continue; }
+      const back = claimWaiting(book);                    // a restored backup may have been waiting for this book
       await db.addBook(book, content, buf);
+      if (back) back.settle();
       books.push(book);
       busy.box.remove();
       showShelf();
+      if (back) notice(`Your place and bookmarks in ${book.title} are back.`);
       if (kind === 'pdf' && !content.blocks.length) notice(`${book.title} is made of scanned pictures, so it will show its original pages.`);
     } catch (e) {
       busy.box.remove();
@@ -162,7 +170,7 @@ function confirmRemove(book) {
 /* ---------- reader ---------- */
 
 const view = $('reader');
-let jumpFrom = null, wake = null, wakeTimer;
+let wake = null, wakeTimer, lastSpot = null;
 
 const reader = new Reader($('pages'), {
   measure: measureGap,
@@ -171,18 +179,32 @@ const reader = new Reader($('pages'), {
   touch: () => {
     $('jump-back').hidden = true;
     const open = view.classList.contains('menu') || !$('meaning').hidden;
-    if (open) { menu(false); hideMeaning(); }
+    if (open) menu(false);
+    hideMeaning();
     return open;
   },
   hold: showMeaning,
-  change: info => { hideMeaning(); showPlace(info); matchEdges(); stayAwake(); },
-  jumped: from => {
-    jumpFrom = from;
+  note: showNote,
+  dim: level => {                                          // null: the finger has lifted
+    if (level === null) { $('dim-pill').hidden = true; change('dim', settings.dim); return; }
+    settings.dim = level; applyTheme();
+    $('dim-pill').textContent = level ? `Dimmed ${Math.round(level / 0.7)}%` : 'Not dimmed';
+    $('dim-pill').hidden = false;
+  },
+  change: (info, moved) => {
+    if (moved) { pageTurned(reader.at === lastSpot?.at + 1, lastSpot?.letters, lastSpot?.pages); checkEvening(); } else if (moved === false) pauseClock();
+    if (moved !== undefined) lastSpot = { at: reader.at, letters: reader.lettersTo(info.end + 1) - reader.lettersTo(info.page), pages: reader.shown().length };
+    hideMeaning(); showPlace(info); matchEdges(); stayAwake();
+  },
+  jumped: () => {
     const b = $('jump-back');
-    b.textContent = 'Go back to where I was'; b.hidden = false;
+    b.textContent = 'Go back to where I was'; b.hidden = reader.backPage === null;
     clearTimeout(b.timer); b.timer = setTimeout(() => { b.hidden = true; }, 12000);
   },
 });
+
+const jump = page => { menu(false); reader.goto(page, true); };
+const finder = findSheet(reader, hit => { jump(reader.pageOf(hit)); lightUp(reader.boxesFor(hit)); });
 
 /* ---------- dictionary ---------- */
 
@@ -193,31 +215,33 @@ function duneEntry(entry) {
   return el('section', {}, el('h2', { textContent: entry.word }), el('small', { textContent: 'Dune words' }), el('p', { textContent: entry.meaning }));
 }
 
-async function showMeaning({ words, at }) {
-  menu(false); hideMeaning();
-  const mine = asked;
-  let found;
-  try { found = await lookUp(words, at, isDune(reader.book)); } catch (e) { console.warn(e); }
-  if (mine !== asked || view.hidden) return;
-  const picked = found ? words.slice(found.from, found.to + 1) : [words[at]];
-  const page = $('pages').getBoundingClientRect();
-  $('word-marks').replaceChildren(...picked.map(w => {
-    const m = el('i');
-    Object.assign(m.style, { left: page.left + w.x - 3 + 'px', top: page.top + w.y + 'px', width: w.w + 6 + 'px', height: w.h + 'px' });
-    return m;
-  }));
-  const parts = [];
-  if (found?.dune) parts.push(duneEntry(found.dune));
+function meaningParts(found) {
+  const parts = found?.dune ? [duneEntry(found.dune)] : [];
   for (const e of found?.english ?? []) {
     parts.push(el('section', {}, el('h2', { textContent: e.word === found.word.toLowerCase() ? found.word : e.word }), ...e.senses.flatMap(([pos, defs]) => [
       el('small', { textContent: pos }), el('ol', { className: defs.length > 1 ? '' : 'one' }, ...defs.map(d => el('li', { textContent: d }))),
     ])));
   }
-  if (!parts.length) parts.push(el('section', {}, el('h2', { textContent: found?.word ?? words[at].text }), el('p', { textContent: found ? 'There’s no entry for this word.' : 'The dictionary isn’t on this iPad yet. Connect to the internet once and try again.' })));
-  const card = $('meaning');
+  return parts;
+}
+
+// boxes: places on the pages, as { x, y, w, h }.
+function lightUp(boxes) {
+  const page = $('pages').getBoundingClientRect();
+  $('word-marks').replaceChildren(...boxes.map(w => {
+    const m = el('i');
+    Object.assign(m.style, { left: page.left + w.x - 3 + 'px', top: page.top + w.y + 'px', width: w.w + 6 + 'px', height: w.h + 'px' });
+    return m;
+  }));
+}
+
+// Show a card beside these boxes: below them if there is room, otherwise above.
+function showCard(parts, boxes) {
+  lightUp(boxes);
+  const card = $('meaning'), page = $('pages').getBoundingClientRect();
+  card.style.maxHeight = '';
   card.replaceChildren(...parts); card.hidden = false; card.scrollTop = 0;
-  // Sit beside the word: below it if there is room, otherwise above.
-  const first = picked[0], last = picked.at(-1), W = innerWidth, H = innerHeight, cw = card.offsetWidth;
+  const first = boxes[0], last = boxes.at(-1), W = innerWidth, H = innerHeight, cw = card.offsetWidth;
   const below = page.top + last.y + last.h + 12, above = page.top + first.y - 12;
   const under = H - below - 24 >= Math.min(card.scrollHeight, 220) || H - below > above;
   card.style.maxHeight = Math.min(380, under ? H - below - 24 : above - 50) + 'px';
@@ -225,15 +249,39 @@ async function showMeaning({ words, at }) {
   card.style.top = under ? below + 'px' : above - card.offsetHeight + 'px';
 }
 
+async function showMeaning({ words, at, page }) {
+  menu(false); hideMeaning();
+  const mine = asked, { book } = reader;
+  let found;
+  try { found = await lookUp(words, at, isDune(book)); } catch (e) { console.warn(e); }
+  if (mine !== asked || view.hidden) return;
+  let parts = meaningParts(found);
+  if (parts.length) {                                      // keep the last hundred for the Words list
+    book.words = [{ w: found.word, ...reader.posOf(page), at: Date.now() }, ...(book.words ?? []).filter(x => x.w !== found.word)].slice(0, 100);
+    reader.save();
+  } else parts = [el('section', {}, el('h2', { textContent: found?.word ?? words[at].text }), el('p', { textContent: found ? 'There’s no entry for this word.' : 'The dictionary isn’t on this iPad yet. Connect to the internet once and try again.' }))];
+  showCard(parts, found ? words.slice(found.from, found.to + 1) : [words[at]]);
+}
+
+// Shows a footnote where it is mentioned. Returns false if there is no text to show.
+function showNote(link) {
+  const paras = noteText(reader.content, link.to);
+  if (!paras.length) return false;
+  hideMeaning();
+  showCard([el('section', {}, el('h2', { textContent: 'Note' }), ...paras.map(t => el('p', { textContent: t })),
+    el('button', { className: 'plain', textContent: 'Go to note', onclick: () => { hideMeaning(); reader.follow(link.to); } }))], [link.box]);
+  return true;
+}
+
 async function openBook(book) {
   $('library').hidden = true; view.hidden = false; matchEdges();
   $('top-title').firstElementChild.textContent = book.title;
   $('top-title').lastElementChild.textContent = book.author ?? '';
   $('jump-back').hidden = true;
-  $('tab-dune').hidden = !isDune(book);
-  menu(false); hideMeaning();
+  menu(false); hideMeaning(); checkEvening();
   try {
     await reader.open(book);
+    $('open-find').hidden = !reader.content?.blocks.length;
     try { localStorage.setItem('bedside-open', book.id); } catch { /* storage is off */ }
   } catch (e) { console.error(e); closeBook(); notice(e.message); }
 }
@@ -251,7 +299,10 @@ function showPlace(i) {
   const cover = i.end === 0;
   $('bar').firstElementChild.style.width = i.frac * 100 + '%';
   $('strip').classList.toggle('bare', !settings.details);
-  $('strip-left').textContent = cover ? '' : i.end === i.total ? 'The end' : i.left ? `${i.left} ${i.left === 1 ? 'page' : 'pages'} left${reader.toc.length ? ' in chapter' : ''}` : 'Last page of chapter';
+  $('strip-left').textContent = cornerText(i);
+  const back = reader.backPage;
+  $('back-to').hidden = back === null;
+  $('back-to').textContent = back ? `Back to page ${back}` : 'Back to the cover';
   $('strip-right').textContent = `${pct}%`;
   $('where-chapter').textContent = cover ? 'Cover' : i.chapter;
   $('where-page').textContent = cover ? `${i.total} pages` : (i.page && i.page !== i.end ? `Pages ${i.page} and ${i.end}` : `Page ${i.end}`) + ` of ${i.total}`;
@@ -264,6 +315,30 @@ function showPlace(i) {
   $('spoken').textContent = reader.shown().flatMap(p => reader.pages[p].items ?? []).flatMap(it => (it.segs ?? []).map(x => x[1])).join(' ');
 }
 
+// What is left before the chapter ends, or before a break if one comes sooner.
+function cornerText({ end, total, stop }) {
+  if (!end || settings.corner === 'none') return '';
+  if (end === total) return 'The end';
+  const minutes = settings.corner === 'minutes' && stop.letters !== null ? minutesFor(stop.letters) : null;
+  const where = stop.gap ? ' to the next break' : reader.toc.length ? ' left in chapter' : ' left';
+  if (minutes !== null) return minutes < 1 ? `Under a minute${where}` : `About ${minutes} min${where}`;
+  if (!stop.pages) return stop.gap ? 'Break after this page' : 'Last page of chapter';
+  return `${stop.pages} ${stop.pages === 1 ? 'page' : 'pages'}${where}`;
+}
+
+// Tap the corner: pages, then minutes, then nothing.
+function nextCorner() {
+  const { stop } = reader.info, timed = stop.letters !== null;
+  hideMeaning();
+  change('corner', settings.corner === 'pages' && timed ? 'minutes' : settings.corner === 'none' ? 'pages' : 'none');
+  const corner = $('strip-left');
+  corner.textContent = cornerText(reader.info);
+  if (settings.corner === 'minutes' && reader.info.end && minutesFor(1) === null) {
+    corner.textContent = 'Minutes after a few more pages';
+    setTimeout(() => { if (reader.pages) corner.textContent = cornerText(reader.info); }, 3000);
+  }
+}
+
 function menu(on) {
   if (on) hideMeaning();
   view.classList.toggle('menu', on); matchEdges();
@@ -272,38 +347,59 @@ function menu(on) {
 }
 
 function sheet(name) {
-  for (const s of ['contents', 'look']) {
+  for (const s of ['contents', 'find', 'look']) {
     const open = s === name;
     $(s).classList.toggle('open', open); $(s).inert = !open;
     $('open-' + s).setAttribute('aria-expanded', open);
   }
   if (name === 'contents') showList('toc');
   if (name === 'look') showLook();
+  if (name === 'find') finder.open(); else finder.close();
 }
 
+// Words looked up in this book, newest first, and in a Dune book the list of Dune words after them.
 async function showWords() {
-  const find = el('input', { type: 'search', id: 'word-search', placeholder: 'Find a word', autocomplete: 'off', attrs: { 'aria-label': 'Find a Dune word', autocapitalize: 'off', spellcheck: 'false' } });
+  const { book } = reader, dune = isDune(book), mine = book.words ?? [];
+  const find = el('input', { type: 'search', id: 'word-search', className: 'field', placeholder: 'Find a word', autocomplete: 'off', attrs: { 'aria-label': 'Find a word', autocapitalize: 'off', spellcheck: 'false' } });
   const box = el('div', { id: 'words' });
+  find.hidden = !dune && !mine.length;
   $('list').replaceChildren(find, box);
-  const { list } = await duneWords().catch(() => ({ list: [] }));
+  const { list } = dune ? await duneWords().catch(() => ({ list: [] })) : { list: [] };
+  const none = textContent => el('p', { className: 'none', textContent });
   const fill = () => {
-    const want = find.value.trim().toLowerCase();
-    const some = list.filter(w => w.word.toLowerCase().includes(want));
-    box.replaceChildren(...(some.length ? some.map(duneEntry) : [el('p', { className: 'none', textContent: list.length ? 'No Dune word matches that.' : 'The word list couldn’t be loaded.' })]));
+    const want = find.value.trim().toLowerCase(), wanted = w => w.toLowerCase().includes(want);
+    const looked = mine.filter(x => wanted(x.w)), some = list.filter(x => wanted(x.word));
+    box.replaceChildren();
+    if (dune) box.append(el('h3', { textContent: 'Looked up' }));
+    box.append(...(looked.length ? looked.map(lookedUp) : [none(mine.length ? 'No looked-up word matches that.' : 'Press and hold a word on the page to look it up. It will be kept here.')]));
+    if (dune) box.append(el('h3', { textContent: 'Dune words' }), el('div', { className: 'dune-list' }, ...(some.length ? some.map(duneEntry) : [none(list.length ? 'No Dune word matches that.' : 'The word list couldn’t be loaded.')])));
   };
   find.oninput = fill; fill();
 }
 
+// One looked-up word. Tapping it opens its meaning underneath.
+function lookedUp(item) {
+  const page = reader.pageOf(item), under = el('div', { className: 'meant', hidden: true });
+  const row = el('button', { className: 'go', attrs: { 'aria-expanded': false }, onclick: async () => {
+    if (!under.childElementCount) {
+      const found = await lookUp(item.w.split(/[\s-]+/).map(text => ({ text })), 0, isDune(reader.book)).catch(() => null);
+      const parts = meaningParts(found);
+      under.replaceChildren(...(parts.length ? parts : [el('p', { textContent: 'The meaning couldn’t be loaded.' })]), el('button', { className: 'plain', textContent: `Go to page ${page}`, onclick: () => jump(page) }));
+    }
+    under.hidden = !under.hidden; row.setAttribute('aria-expanded', !under.hidden);
+  } }, el('span', { textContent: item.w }), el('span', { textContent: page }));
+  return el('div', {}, row, under);
+}
+
 function showList(which) {
-  for (const t of ['toc', 'marks', 'dune']) $('tab-' + t).setAttribute('aria-selected', which === t);
-  if (which === 'dune') { showWords(); return; }
-  const go = page => { menu(false); reader.goto(page, true); };
+  for (const t of ['toc', 'marks', 'words']) $('tab-' + t).setAttribute('aria-selected', which === t);
+  if (which === 'words') { showWords(); return; }
   let rows;
   if (which === 'toc') {
     const now = reader.chapterAt(reader.shown().at(-1));
-    rows = [el('button', { className: 'go', onclick: () => go(0) }, el('span', { textContent: 'Cover' }), el('span'))];
+    rows = [el('button', { className: 'go', onclick: () => jump(0) }, el('span', { textContent: 'Cover' }), el('span'))];
     rows.push(...reader.toc.map(t => {
-      const b = el('button', { className: 'go', onclick: () => go(t.page) }, el('span', { textContent: t.title }), el('span', { textContent: t.page }));
+      const b = el('button', { className: 'go', onclick: () => jump(t.page) }, el('span', { textContent: t.title }), el('span', { textContent: t.page }));
       b.style.paddingLeft = 10 + Math.min(t.depth, 4) * 18 + 'px';
       if (t === now) b.setAttribute('aria-current', 'true');
       return b;
@@ -314,7 +410,7 @@ function showList(which) {
       const bin = el('button', { className: 'icon', attrs: { 'aria-label': 'Remove bookmark' }, onclick: () => { reader.removeMark(m); showList('marks'); } });
       bin.innerHTML = '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>';
       const chapter = reader.chapterAt(page)?.title;
-      return el('div', { className: 'row' }, el('button', { className: 'go', onclick: () => go(page) },
+      return el('div', { className: 'row' }, el('button', { className: 'go', onclick: () => jump(page) },
         el('span', {}, el('span', { className: 'words', textContent: m.words }), chapter ? el('small', { textContent: chapter }) : null), el('span', { textContent: page })), bin);
     });
     if (!rows.length) rows = [el('p', { className: 'none', textContent: 'Tap the top right corner of a page to bookmark it.' })];
@@ -326,6 +422,7 @@ function showList(which) {
 let relayoutTimer;
 const relayout = () => { clearTimeout(relayoutTimer); relayoutTimer = setTimeout(() => reader.relayout(), 180); };
 
+let moreOpen = false;
 function showLook() {
   const pdf = reader.book.kind === 'pdf' && reader.content.blocks.length;
   const original = reader.view === 'pages';
@@ -343,10 +440,9 @@ function showLook() {
     return box;
   };
   const group = (name, body) => el('fieldset', {}, el('legend', { textContent: name }), body);
-  const toggle = (name, key, after) => {
-    const b = el('button', { className: 'switch', attrs: { role: 'switch', 'aria-checked': settings[key], 'aria-label': name }, onclick: () => { change(key, !settings[key]); b.setAttribute('aria-checked', settings[key]); after(); } });
-    return el('div', { className: 'line' }, el('span', { textContent: name }), b);
-  };
+  const toggle = (name, key, after) => switchLine(name, settings[key], on => { change(key, on); after?.(); });
+  const swatches = Object.entries(THEMES).map(([k, t]) => [k, t.name, { background: t.paper, color: t.ink }]);
+  const recolour = () => { applyTheme(); reader.applyTheme(); showLook(); };
   const out = el('output', { textContent: settings.size });
   const size = by => { change('size', Math.max(14, Math.min(36, settings.size + by))); out.textContent = settings.size; relayout(); };
   const dim = el('input', { type: 'range', id: 'dim-range', min: 0, max: 70, value: settings.dim, oninput: () => { change('dim', +dim.value); dim.style.setProperty('--fill', dim.value / 0.7 + '%'); applyTheme(); } });
@@ -358,7 +454,7 @@ function showLook() {
     for (const [v, label] of [['text', 'Book layout'], ['pages', 'Original pages']]) box.append(el('button', { textContent: label, attrs: { 'aria-pressed': reader.view === v }, onclick: () => { reader.setView(v); showLook(); } }));
     kids.push(group('Show this PDF as', box));
   }
-  kids.push(group('Colours', choices('theme', Object.entries(THEMES).map(([k, t]) => [k, t.name, { background: t.paper, color: t.ink }]), () => { applyTheme(); reader.applyTheme(); }, 'swatches')));
+  kids.push(group('Colours', choices('theme', swatches, () => { applyTheme(); reader.applyTheme(); }, 'swatches')));
   kids.push(el('fieldset', {}, el('label', { htmlFor: 'dim-range', className: 'name', textContent: 'Dim the screen further' }), dim));
   if (!original) {
     kids.push(el('fieldset', {}, el('div', { className: 'line' }, el('span', { textContent: 'Text size' }),
@@ -368,9 +464,33 @@ function showLook() {
     kids.push(group('Margins', choices('margins', [['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']], relayout)));
   }
   kids.push(group('Page turn', choices('turn', [['curl', 'Curl'], ['slide', 'Slide'], ['none', 'None']], () => {})));
-  if (!original) kids.push(toggle('Straight right edge', 'justify', relayout));
-  kids.push(toggle('Show title and page details', 'details', () => { reader.applyTheme(); showPlace(reader.info); }));
-  $('look').replaceChildren(...kids);
+
+  // Things people set once, tucked away at the bottom.
+  const more = el('div', { hidden: !moreOpen });
+  const opener = el('button', { className: 'line more-options', attrs: { 'aria-expanded': moreOpen }, onclick: () => {
+    moreOpen = !moreOpen; more.hidden = !moreOpen; opener.setAttribute('aria-expanded', moreOpen);
+    if (moreOpen) more.scrollIntoView({ block: 'nearest' });
+  } });
+  opener.innerHTML = '<span>More options</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+  if (!original) more.append(toggle('Straight right edge', 'justify', relayout));
+  more.append(toggle('Show title and page details', 'details', () => { reader.applyTheme(); showPlace(reader.info); }));
+  more.append(toggle('Slide up or down the left edge to dim', 'slideDim'));
+  more.append(switchLine('Change colours in the evening', settings.evening, on => { setEvening(on); recolour(); }));
+  if (settings.evening) {
+    const box = el('div', { className: 'choices swatches' });
+    for (const [k, textContent, style] of swatches) {
+      const b = el('button', { textContent, attrs: { 'aria-pressed': settings.eveTheme === k }, onclick: () => { setEveTheme(k); recolour(); } });
+      Object.assign(b.style, style); box.append(b);
+    }
+    const start = by => { change('eveStart', Math.max(17, Math.min(23, settings.eveStart + by))); keepTime(); recolour(); };
+    more.append(el('div', { className: 'sub' }, box,
+      el('div', { className: 'line' }, el('span', { textContent: 'Start at' }), el('div', { className: 'stepper wide' },
+        el('button', { textContent: '−', onclick: () => start(-1), attrs: { 'aria-label': 'Earlier' } }), el('output', { textContent: settings.eveStart + ':00' }), el('button', { textContent: '+', onclick: () => start(1), attrs: { 'aria-label': 'Later' } }))),
+      el('p', { textContent: 'Your daytime colours come back at 7:00. If you pick a colour by hand, it stays until the next change.' })));
+  }
+  const top = $('look').scrollTop;
+  $('look').replaceChildren(...kids, opener, more);
+  $('look').scrollTop = top;
 }
 
 // Keep the screen on while someone is reading, but let it sleep if they nod off.
@@ -390,8 +510,16 @@ $('open-look').onclick = () => sheet($('look').classList.contains('open') ? null
 $('mark').onclick = () => reader.toggleMark();
 $('tab-toc').onclick = () => showList('toc');
 $('tab-marks').onclick = () => showList('marks');
-$('tab-dune').onclick = () => showList('dune');
-$('jump-back').onclick = () => { $('jump-back').hidden = true; if (jumpFrom) reader.goto(reader.pageOf(jumpFrom)); };
+$('tab-words').onclick = () => showList('words');
+$('open-find').onclick = () => sheet($('find').classList.contains('open') ? null : 'find');
+$('strip-left').onclick = nextCorner;
+$('open-backup').onclick = () => showBackup({ books: () => books, installed, ask, notice, done: () => { applyTheme(); showShelf(); } });
+$('jump-back').onclick = $('back-to').onclick = () => { $('jump-back').hidden = true; menu(false); reader.goBack(); };
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { pauseClock(); return; }
+  checkEvening();
+  if (!view.hidden && reader.pages) stayAwake();
+});
 
 const scrub = $('scrub');
 scrub.addEventListener('input', () => {
@@ -440,7 +568,7 @@ async function keepUpdated() {
 }
 
 async function start() {
-  measureGap(); applyTheme();
+  keepTime(); measureGap(); applyTheme();
   installHint();
   keepUpdated();
   await Promise.all(['400 20px Literata', '700 20px Literata', 'italic 400 20px Literata'].map(f => document.fonts.load(f).catch(() => {})));

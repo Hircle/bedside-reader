@@ -1,16 +1,21 @@
-import { getContent, getFile, saveBook } from './db.js';
+import { getContent, getFile, saveBook, savePlace } from './db.js';
 import { textOf, mendBook } from './blocks.js';
 import { paginate, pageAt, loadFont, FONTS } from './layout.js';
 import { PageStage } from './curl.js';
 import { THEMES, settings } from './settings.js';
+import { fold } from './search.js';
+import { isNote } from './notes.js';
 
 const BAR = 30;                          // progress strip under the pages
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 const ease = t => 1 - (1 - t) ** 3;
 const smooth = t => t * t * (3 - 2 * t);
+const letters = s => fold(s).replace(/[^\p{L}\p{N}]/gu, '');
+// A paragraph that is only stars, dashes or an ornament marks a break in the story.
+const ORNAMENT = /^[\s*⁂❦❧☙•·~–—\-_=#+✻✽✦❖◆◇○●∗]{1,24}$/;
 
 export class Reader {
-  // on: { tap, change, busy }
+  // on: { tap, touch, hold, note, change, jumped, dim, busy, measure }
   constructor(canvas, on) {
     this.canvas = canvas; this.on = on;
     this.stage = new PageStage(canvas);
@@ -35,6 +40,10 @@ export class Reader {
     if (!content) throw new Error('This book’s text is missing from the iPad. Remove it and import it again.');
     mendBook(content);                                  // here, so books already on the shelf are fixed too
     this.content = content;
+    let sum = 0;                                         // letters before each block, to tell how much is left
+    this.sums = content.blocks.map(b => { const n = sum; sum += textOf(b).length; return n; });
+    this.sums.push(sum);
+    if (book.loose) this.settleIn(book);
     this.view = content.blocks.length ? book.view ?? 'text' : 'pages';
     await this.relayout();
   }
@@ -53,6 +62,20 @@ export class Reader {
 
   drop(page) { this.stage.forget(page); page.width = page.height = 0; }
   clearPages() { for (const p of this.cache.values()) this.drop(p); this.cache.clear(); }
+
+  // This place came from a backup made with another edition of the file, so find the nearest matching spot.
+  settleIn(book) {
+    const { blocks } = this.content, plain = s => s.replace(/\s+/g, ' ');
+    if (!blocks.length) { delete book.loose; return; }
+    const at = Math.max(0, this.sums.findIndex(n => n >= book.frac * this.sums.at(-1)));
+    if (book.loose === 'place' && !book.pos?.cover) this.pos = book.pos = { b: Math.min(at, blocks.length - 1), o: 0, pg: blocks[at]?.pg };
+    book.marks = (book.marks ?? []).map(({ loose, ...m }) => {
+      if (!loose) return m;
+      const want = plain(m.words ?? '').slice(0, 40).trim(), b = want.length > 8 ? blocks.findIndex(x => plain(textOf(x)).includes(want)) : -1;
+      return b < 0 ? m : { ...m, b, o: plain(textOf(blocks[b])).indexOf(want), pg: blocks[b].pg };
+    });
+    delete book.loose;
+  }
 
   /* ---------- layout ---------- */
 
@@ -99,10 +122,23 @@ export class Reader {
     const toc = this.view === 'pages' ? content.pdfToc.map(t => ({ ...t, page: Math.min(t.pg, content.numPages) - 1 }))
       : content.toc.map(t => ({ ...t, page: 1 + pageAt(pages, t.b) }));
     this.toc = toc;
+    this.breaks = this.view === 'pages' ? [] : this.findBreaks(pages);
     this.at = this.spotOf(this.pageOf(this.pos));
     this.on.busy?.(false);
     this.paint();
     this.changed(false);
+  }
+
+  // Natural places to stop within a chapter: { page, top, b }. top: the page opens with it.
+  findBreaks(pages) {
+    const out = [];
+    this.content.blocks.forEach((x, i) => {
+      const gap = x.k === 'hr' || (x.k === 'p' && ORNAMENT.test(textOf(x)));
+      if (!i || !(gap || x.brk)) return;
+      const n = pageAt(pages, gap ? i + 1 : i), p = pages[n];
+      out.push({ page: n + 1, top: p.o === 0 && (p.b === i || p.b === i + 1), b: i });
+    });
+    return out;
   }
 
   applyTheme(redraw = true) {
@@ -139,35 +175,56 @@ export class Reader {
     }
     return { b: p.b, o: p.o, pg: this.content.blocks[p.b]?.pg };
   }
+  // Where the pages now showing end: { b, o }.
+  get readTo() {
+    const end = this.shown().at(-1), { blocks } = this.content, stop = { b: blocks.length, o: 0 };
+    if (this.view === 'pages') { const b = blocks.findIndex(x => x.pg > (this.pages[end].pdf ?? 0)); return b < 0 ? stop : { b, o: 0 }; }
+    return end < this.last ? { b: this.pages[end + 1].b, o: this.pages[end + 1].o } : stop;
+  }
   chapterAt(page) {
     let hit = null;
     for (const t of this.toc) { if (t.page > page) break; hit = t; }
     return hit;
   }
+  // Letters in the book before this page starts.
+  lettersTo(page) {
+    if (page > this.last) return this.sums.at(-1);
+    const { b, o } = this.pages[page]?.cover ? { b: 0, o: 0 } : this.posOf(page);
+    return (this.sums[b] ?? 0) + o;
+  }
+  // The nearest place to stop after these pages: how far off it is in pages, and in letters from the top of this one.
+  stopAfter(end, start) {
+    const next = this.toc.find(t => t.page > end), to = next ? next.page : this.last + 1;
+    const gap = this.breaks.find(x => x.page > end && (!next || x.b + 1 < next.b));
+    const pages = to - 1 - end, near = gap && gap.page - (gap.top ? 1 : 0) - end;
+    const text = this.content.blocks.length && this.pages[end].b !== undefined, from = text ? this.lettersTo(start) : 0;
+    if (gap && near < pages) return { gap: true, pages: near, letters: text ? this.sums[gap.b] - from : null };
+    return { gap: false, pages, letters: text ? (next ? this.sums[next.b] : this.sums.at(-1)) - from : null };
+  }
   get info() {
     const shown = this.shown(), end = shown.at(-1), total = this.last;
-    const chapter = this.chapterAt(end);
-    const next = this.toc.find(t => t.page > end);
     return {
-      page: shown[0], end, total, chapter: chapter?.title ?? '',
+      page: shown[0], end, total, chapter: this.chapterAt(end)?.title ?? '',
       frac: total ? end / total : 1,
-      left: Math.max(0, (next ? next.page - 1 : total) - end),
+      stop: this.stopAfter(end, shown[0]),
       marked: shown.some(p => this.isMarked(p)),
     };
   }
 
+  // moved: false when the same place was only laid out again.
   changed(moved = true) {
     if (moved) {
       this.pos = this.posOf(this.firstPage());
-      const i = this.info;
-      this.book.pos = this.pos; this.book.frac = i.frac; this.book.lastRead = Date.now();
-      clearTimeout(this.saver); this.saver = setTimeout(() => this.save(), 200);
+      const { book } = this;
+      book.pos = this.pos; book.frac = this.info.frac;
+      book.lastRead = Math.max(Date.now(), (book.lastRead ?? 0) + 1);     // always newer, even if the clock was put back
+      if (!savePlace(book)) { clearTimeout(this.saver); this.saver = setTimeout(() => this.save(), 200); }
     }
-    this.on.change?.(this.info);
+    this.on.change?.(this.info, moved);
   }
   save() {
     clearTimeout(this.saver);
-    if (this.book) saveBook(this.book).catch(() => {});
+    if (this.book) { savePlace(this.book); saveBook(this.book).catch(() => {}); }
   }
 
   /* ---------- bookmarks ---------- */
@@ -460,10 +517,27 @@ export class Reader {
 
   goto(page, remember = false) {
     this.finishTurn();
-    const from = this.pos;
-    this.at = Math.max(0, Math.min(this.lastSpot, this.spotOf(page)));
+    const from = this.at, to = Math.max(0, Math.min(this.lastSpot, this.spotOf(page))), jump = remember && to !== from;
+    if (jump) {
+      // Several jumps in a row, with no reading in between, still lead back to where the first one began.
+      const hopping = this.book.back && this.hop?.at === from && Date.now() - this.hop.time < 60000;
+      if (!hopping) this.book.back = this.pos;
+      this.hop = { at: to, time: Date.now() };
+    }
+    this.at = to;
     this.changed(); this.paint();
-    if (remember) this.on.jumped?.(from);
+    if (jump) this.on.jumped?.();
+  }
+  // The page a jump began on, or null if there is none or it is showing now.
+  get backPage() {
+    const page = this.book?.back && this.pages ? this.pageOf(this.book.back) : null;
+    return page === null || this.shown().includes(page) ? null : page;
+  }
+  goBack() {
+    const page = this.backPage;
+    if (page === null) return;
+    this.book.back = this.hop = null;
+    this.goto(page);
   }
 
   gestures() {
@@ -475,7 +549,8 @@ export class Reader {
       const [x, y] = at(e);
       d = { id: e.pointerId, x, y, x0: x, y0: y, t: e.timeStamp, v: 0, lx: x, lt: e.timeStamp };
       const press = d;
-      press.hold = setTimeout(() => {                    // still down and not moved: look the word up
+      press.edge = settings.slideDim && e.clientX < 44;
+      if (!press.edge) press.hold = setTimeout(() => {                    // still down and not moved: look the word up
         if (d !== press || press.turn || press.dead || this.turn) return;
         const hit = this.wordAt(x, y);
         if (hit) { press.dead = true; this.on.hold?.(hit); }
@@ -487,6 +562,8 @@ export class Reader {
       const [x, y] = at(e), dx = x - d.x0;
       if (e.timeStamp > d.lt) { d.v = d.v * 0.6 + (x - d.lx) / (e.timeStamp - d.lt) * 0.4; d.lx = x; d.lt = e.timeStamp; }
       if (Math.hypot(dx, y - d.y0) > 9) clearTimeout(d.hold);
+      if (d.edge && !d.turn && !d.dead && !d.dim && Math.abs(y - d.y0) > 9 && Math.abs(y - d.y0) > Math.abs(dx)) d.dim = { y, from: settings.dim };
+      if (d.dim) { this.on.dim?.(Math.round(Math.max(0, Math.min(70, d.dim.from + (y - d.dim.y) / (this.h * 0.7) * 70)))); return; }
       if (!d.turn && !d.dead && Math.abs(dx) > 9) {
         if (Math.abs(y - d.y0) > Math.abs(dx) * 1.6) { d.dead = true; return; }
         this.on.touch?.();
@@ -508,6 +585,7 @@ export class Reader {
       if (!d || e.pointerId !== d.id) return;
       const was = d; d = null;
       clearTimeout(was.hold);
+      if (was.dim) { this.on.dim?.(null); return; }
       if (!this.pages) return;
       const [x, y] = at(e);
       if (was.turn) {
@@ -530,17 +608,49 @@ export class Reader {
     if (x > W - 76 && y < 64 && this.shown().at(-1) > 0) return this.toggleMark();
     if (!this.turn) {
       const link = this.linkAt(x, y);
-      if (link !== undefined) return this.goto(1 + pageAt(this.pages.slice(1), link), true);
+      if (link && isNote(link, this.content) && this.on.note?.(link)) return;
+      if (link) return this.follow(link.to);
     }
     if (x < W * 0.27) this.flip(-1, Math.max(this.h * 0.55, y));
     else if (x > W * 0.73) this.flip(1, Math.max(this.h * 0.55, y));
     else this.on.tap?.();
   }
 
+  follow(block) { this.goto(1 + pageAt(this.pages.slice(1), block), true); }
+
+  // Where a search result lies on the screen, as boxes. It must be on a page that is showing.
+  boxesFor({ b, o, match }) {
+    const n = this.pageOf({ b, o }), page = this.pages[n], want = letters(match);
+    if (!page?.items || !want || !this.shown().includes(n)) return [];
+    const { blocks } = this.content, chars = [];
+    let text = '', before = 0;                          // letters on this page ahead of the match
+    for (let i = page.b; i <= b; i++) before += letters(textOf(blocks[i]).slice(i === page.b ? page.o : 0, i === b ? o : undefined)).length;
+    for (const it of page.items) for (const seg of it.segs ?? []) {
+      let i = 0;
+      for (const c of seg[1]) { const f = letters(c); for (const x of f) { text += x; chars.push({ it, seg, i, end: i + c.length }); } i += c.length; }
+    }
+    let at = -1;
+    for (let i = text.indexOf(want); i >= 0; i = text.indexOf(want, i + 1)) if (at < 0 || Math.abs(i - before) < Math.abs(at - before)) at = i;
+    let size = want.length;
+    if (at < 0) {                                        // it runs over to the next page: mark the part that is here
+      while (size > 1 && !text.endsWith(want.slice(0, size))) size--;
+      if (size < 2) return [];
+      at = text.length - size;
+    }
+    const g = this.ruler ??= document.createElement('canvas').getContext('2d');
+    const ox = this.mx + (this.spread && n % 2 === 0 ? this.w : 0), parts = new Map();
+    for (const c of chars.slice(at, at + size)) { const p = parts.get(c.seg); if (p) p.end = c.end; else parts.set(c.seg, { ...c }); }
+    return [...parts.values()].map(({ it, seg: [x, s, font, rise], i, end }) => {
+      g.font = font;
+      const px = parseFloat(/([\d.]+)px/.exec(font)[1]), left = g.measureText(s.slice(0, i)).width;
+      return { x: ox + it.x + x + left, y: this.my + it.y + rise - px * 0.95, w: g.measureText(s.slice(0, end)).width - left, h: px * 1.28 };
+    });
+  }
+
   // The word at a point, with every word on that page and where each one lies on the screen.
   wordAt(x, y) {
     const right = this.spread && x > this.w;
-    const items = this.pages[this.spread ? this.at * 2 - (right ? 0 : 1) : this.at]?.items;
+    const page = this.spread ? this.at * 2 - (right ? 0 : 1) : this.at, items = this.pages[page]?.items;
     if (!items) return null;
     const g = this.ruler ??= document.createElement('canvas').getContext('2d');
     const ox = this.mx + (right ? this.w : 0), oy = this.my, words = [];
@@ -567,23 +677,28 @@ export class Reader {
       const d = Math.hypot(Math.max(0, w.x - x, x - w.x - w.w), Math.max(0, w.y - y, y - w.y - w.h));
       if (d < near) { near = d; at = i; }
     });
-    return at < 0 ? null : { words, at };
+    return at < 0 ? null : { words, at, page };
   }
 
+  // The link at a point: { to, text, raised, first, page, box }. See notes.js for what they are used for.
   linkAt(x, y) {
     const right = this.spread && x > this.w;
     const n = this.spread ? this.at * 2 - (right ? 0 : 1) : this.at;
     const items = this.pages[n]?.items;
     if (!items) return;
-    x -= this.mx + (right ? this.w : 0); y -= this.my;
+    const ox = this.mx + (right ? this.w : 0);
+    x -= ox; y -= this.my;
     let best, near = 18;
     for (const it of items) for (const s of it.segs ?? []) {
       if (s[4] === undefined) continue;
       const pad = Math.max(8, (34 - s[5]) / 2);
       const dx = Math.max(0, it.x + s[0] - pad - x, x - (it.x + s[0] + s[5] + pad)), dy = Math.abs(it.y - 6 + s[3] - y);
-      if (dx === 0 && dy < near) { near = dy; best = s[4]; }
+      if (dx === 0 && dy < near) { near = dy; best = [it, s]; }
     }
-    return best;
+    if (!best) return;
+    const [it, s] = best, px = parseFloat(/([\d.]+)px/.exec(s[2])[1]);
+    return { to: s[4], text: s[1], raised: s[3] < 0, first: s === it.segs[0], page: this.pages[n].b,
+      box: { x: ox + it.x + s[0], y: this.my + it.y + s[3] - px * 0.95, w: s[5], h: px * 1.28 } };
   }
 }
 

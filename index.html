@@ -24,7 +24,10 @@
 <main id="library">
   <header class="shelf-top">
     <h1>Library</h1>
-    <label class="button main" id="import-button"><input type="file" id="picker" multiple accept=".epub,.pdf,application/epub+zip,application/pdf">Import books</label>
+    <div class="acts">
+      <button class="button" id="open-backup">Backup</button>
+      <label class="button main" id="import-button"><input type="file" id="picker" multiple accept=".epub,.pdf,application/epub+zip,application/pdf">Import books</label>
+    </div>
   </header>
   <div id="install" hidden></div>
   <div id="notices" role="status"></div>
@@ -34,28 +37,32 @@
 <section id="reader" hidden aria-label="Book">
   <canvas id="pages" role="img" aria-label="Book pages. Swipe or tap the sides to turn, tap the middle for controls."></canvas>
   <div id="spoken" class="unseen"></div>
-  <div id="strip"><span id="strip-left"></span><div id="bar"><i></i></div><span id="strip-right"></span></div>
+  <div id="strip"><button id="strip-left"></button><div id="bar"><i></i></div><span id="strip-right"></span></div>
   <div id="opening" hidden>Opening your book</div>
   <div id="word-marks" aria-hidden="true"></div>
   <div id="meaning" role="status" hidden></div>
+  <div id="dim-pill" aria-hidden="true" hidden></div>
   <button id="jump-back" class="button" hidden></button>
 
   <nav id="top" class="chrome" inert>
     <button id="to-library" class="icon" aria-label="Back to library"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Library</span></button>
     <div id="top-title"><b></b><span></span></div>
-    <button id="open-contents" class="icon" aria-label="Contents and bookmarks"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+    <button id="open-find" class="icon" aria-label="Search this book"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg></button>
+    <button id="open-contents" class="icon" aria-label="Contents, bookmarks and words"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
     <button id="open-look" class="icon text" aria-label="Text and colours">Aa</button>
     <button id="mark" class="icon" aria-label="Bookmark this page" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg></button>
   </nav>
   <div id="bottom" class="chrome" inert>
     <div id="where"><span id="where-chapter"></span><span id="where-page"></span></div>
+    <button id="back-to" hidden></button>
     <input type="range" id="scrub" min="0" value="0" step="1" aria-label="Go to page">
   </div>
 
-  <aside id="contents" class="sheet" inert aria-label="Contents and bookmarks">
-    <div class="tabs" role="tablist"><button role="tab" id="tab-toc" aria-selected="true">Contents</button><button role="tab" id="tab-marks" aria-selected="false">Bookmarks</button><button role="tab" id="tab-dune" aria-selected="false" hidden>Dune words</button></div>
-    <div id="list"></div>
+  <aside id="contents" class="sheet" inert aria-label="Contents, bookmarks and words">
+    <div class="tabs" role="tablist"><button role="tab" id="tab-toc" aria-selected="true">Contents</button><button role="tab" id="tab-marks" aria-selected="false">Bookmarks</button><button role="tab" id="tab-words" aria-selected="false">Words</button></div>
+    <div id="list" class="rows"></div>
   </aside>
+  <aside id="find" class="sheet" inert aria-label="Search this book"></aside>
   <aside id="look" class="sheet" inert aria-label="Text and colours"></aside>
 </section>
 
