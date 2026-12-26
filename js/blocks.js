@@ -1,0 +1,104 @@
+// The one format every book is turned into, whether it came from an EPUB or a PDF.
+//
+// block: { k: 'p' | 'h' | 'img' | 'hr' | 'pre',
+//          runs: [[text, styleBits, linkTarget?], ...],
+//          lvl   heading level 1-6      al    'c' | 'r'
+//          ind   left indent steps      mark  list marker
+//          q     1 when quoted          brk   1 to start a new page
+//          img   image id               pg    PDF page it came from }
+export const ITALIC = 1, BOLD = 2, SUP = 4, SUB = 8, SMALLCAPS = 16, MONO = 32;
+
+export const textOf = b => (b.runs ? b.runs.map(r => r[0]).join('') : '');
+export const norm = s => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
+
+export class ImportError extends Error {}
+
+// Merge neighbouring runs of the same style and tidy white space.
+export function tidyRuns(runs, keepSpace = false) {
+  const out = [];
+  let space = true;
+  for (let [text, style, link] of runs) {
+    if (!keepSpace) {
+      text = text.replace(/[ \t\r\f]+/g, ' ').replace(/ ?\n ?/g, '\n');
+      if (space) text = text.replace(/^ +/, '');
+    }
+    if (!text) continue;
+    space = /[ \n]$/.test(text);
+    const last = out.at(-1);
+    if (last && last[1] === style && last[2] === link) last[0] += text;
+    else out.push(link === undefined ? [text, style] : [text, style, link]);
+  }
+  while (out.length) {
+    const last = out.at(-1);
+    last[0] = last[0].replace(/[ \n]+$/, '');
+    if (last[0]) break;
+    out.pop();
+  }
+  return out;
+}
+
+// Give chapters their own page, and make sure each one opens with a heading.
+export function finishChapters(blocks, toc) {
+  for (const entry of toc) {
+    const want = norm(entry.title);
+    if (!want) continue;
+    for (let i = entry.b; i < Math.min(entry.b + 4, blocks.length); i++) {
+      const b = blocks[i];
+      if (b.k === 'h') break;
+      if (b.k === 'p' && textOf(b).length < 160 && norm(textOf(b)) === want) {
+        b.k = 'h'; b.lvl = Math.min(entry.depth + 1, 3); delete b.ind; delete b.q;
+        break;
+      }
+    }
+    const b = blocks[entry.b];
+    if (!b || b.brk || entry.depth > 1 || b.k !== 'h') continue;
+    // "Part One" directly followed by "Chapter 1" stays on one page.
+    let i = entry.b - 1, body = false;
+    for (; i >= 0; i--) {
+      if (blocks[i].k !== 'h') { body = true; break; }
+      if (blocks[i].brk) break;
+    }
+    if (body) b.brk = 1;
+  }
+  return toc;
+}
+
+export function tocFromHeadings(blocks) {
+  const heads = blocks.map((b, i) => [b, i]).filter(([b]) => b.k === 'h' && textOf(b).length < 120);
+  for (let max = 1; max <= 4; max++) {
+    const some = heads.filter(([b]) => b.lvl <= max);
+    if (some.length >= 4) {
+      const min = Math.min(...some.map(([b]) => b.lvl));
+      return some.map(([b, i]) => ({ title: textOf(b).replace(/\n/g, ' '), depth: b.lvl - min, b: i }));
+    }
+  }
+  return heads.filter(([b]) => b.lvl <= 3).map(([b, i]) => ({ title: textOf(b).replace(/\n/g, ' '), depth: 0, b: i }));
+}
+
+// Decode an image, note its size, and shrink very large ones.
+export async function readImage(buf, type, maxSide = 2000) {
+  const url = URL.createObjectURL(new Blob([buf], { type }));
+  try {
+    const im = new Image();
+    im.src = url;
+    await new Promise((ok, no) => { im.onload = ok; im.onerror = no; });
+    let w = im.naturalWidth || 800, h = im.naturalHeight || 1000;
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    if (scale === 1 && !/svg/.test(type)) return { buf, type, w, h };
+    w = Math.round(w * scale); h = Math.round(h * scale);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    const png = /svg|png|gif|webp/.test(type);
+    g.drawImage(im, 0, 0, w, h);
+    return { ...(await canvasImage(c, png ? 'image/png' : 'image/jpeg')), w, h };
+  } catch { return null; }
+  finally { URL.revokeObjectURL(url); }
+}
+
+export async function canvasImage(canvas, type = 'image/jpeg') {
+  const blob = await new Promise(r => canvas.toBlob(r, type, 0.88));
+  const out = { buf: await blob.arrayBuffer(), type, w: canvas.width, h: canvas.height };
+  canvas.width = canvas.height = 0;     // iPad Safari frees canvas memory only when told
+  return out;
+}

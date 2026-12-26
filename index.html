@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bedside</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bedside">
+<meta name="theme-color" content="#d9c298">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<main id="library">
+  <header class="shelf-top">
+    <h1>Library</h1>
+    <label class="button main" id="import-button"><input type="file" id="picker" multiple accept=".epub,.pdf,application/epub+zip,application/pdf">Import books</label>
+  </header>
+  <div id="install" hidden></div>
+  <div id="notices" role="status"></div>
+  <ul id="shelf"></ul>
+</main>
+
+<section id="reader" hidden aria-label="Book">
+  <canvas id="pages" role="img" aria-label="Book pages. Swipe or tap the sides to turn, tap the middle for controls."></canvas>
+  <div id="spoken" class="unseen"></div>
+  <div id="strip"><span id="strip-left"></span><div id="bar"><i></i></div><span id="strip-right"></span></div>
+  <div id="opening" hidden>Opening your book</div>
+  <button id="jump-back" class="button" hidden></button>
+
+  <nav id="top" class="chrome" inert>
+    <button id="to-library" class="icon" aria-label="Back to library"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Library</span></button>
+    <div id="top-title"><b></b><span></span></div>
+    <button id="open-contents" class="icon" aria-label="Contents and bookmarks"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+    <button id="open-look" class="icon text" aria-label="Text and colours">Aa</button>
+    <button id="mark" class="icon" aria-label="Bookmark this page" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg></button>
+  </nav>
+  <div id="bottom" class="chrome" inert>
+    <div id="where"><span id="where-chapter"></span><span id="where-page"></span></div>
+    <input type="range" id="scrub" min="0" value="0" step="1" aria-label="Go to page">
+  </div>
+
+  <aside id="contents" class="sheet" inert aria-label="Contents and bookmarks">
+    <div class="tabs" role="tablist"><button role="tab" id="tab-toc" aria-selected="true">Contents</button><button role="tab" id="tab-marks" aria-selected="false">Bookmarks</button></div>
+    <div id="list"></div>
+  </aside>
+  <aside id="look" class="sheet" inert aria-label="Text and colours"></aside>
+</section>
+
+<dialog id="dialog"></dialog>
+<div id="dim" aria-hidden="true"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
