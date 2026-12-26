@@ -68,6 +68,7 @@ h1 { font: 700 38px/1.1 var(--book); color: var(--head); letter-spacing: -.01em;
 #jump-back { position: absolute; left: 50%; bottom: calc(var(--safe-bottom) + 52px); transform: translateX(-50%); }
 
 #dim-pill { position: absolute; left: 60px; top: 50%; transform: translateY(-50%); padding: 10px 18px; border-radius: 22px; border: 1px solid var(--line); background: var(--desk); font-variant-numeric: tabular-nums; pointer-events: none; }
+#reader.menu #jump-back { display: none; }                 /* the panel at the bottom has its own */
 
 .chrome { position: absolute; left: 0; right: 0; background: var(--desk); opacity: 0; transition: opacity .2s, transform .25s; pointer-events: none; }
 #reader.menu .chrome { opacity: 1; transform: none; pointer-events: auto; }
@@ -92,8 +93,8 @@ input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; hei
 input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(var(--accent), var(--accent)) 0 / var(--fill, 0%) 100% no-repeat, var(--line); }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -11px; border-radius: 50%; background: var(--accent); border: 3px solid var(--desk); }
 
-.sheet { position: absolute; top: calc(68px + var(--safe-top)); right: 14px; width: min(390px, calc(100vw - 28px)); max-height: calc(100% - 190px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; overscroll-behavior: contain; background: var(--paper); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 18px 50px rgb(30 12 0 / .4); opacity: 0; transform: translateY(-8px); pointer-events: none; transition: opacity .16s, transform .2s; }
-.sheet.open { opacity: 1; transform: none; pointer-events: auto; }
+.sheet { position: absolute; top: calc(68px + var(--safe-top)); right: 14px; width: min(390px, calc(100vw - 28px)); max-height: calc(100% - 200px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; overscroll-behavior: contain; background: var(--paper); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 18px 50px rgb(30 12 0 / .4); opacity: 0; transform: translateY(-8px); pointer-events: none; visibility: hidden; transition: opacity .16s, transform .2s, visibility 0s .2s; }
+.sheet.open { visibility: visible; transition: opacity .16s, transform .2s; opacity: 1; transform: none; pointer-events: auto; }
 .tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 6px; padding: 14px 14px 10px; background: var(--paper); }
 .tabs button { flex: 1; min-height: 44px; border-radius: 12px; }
 .tabs button[aria-selected=true] { background: var(--soft); font-weight: 700; }
@@ -121,7 +122,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px;
 .plain { min-height: 44px; color: var(--accent); font-weight: 700; text-align: left; }
 .find-top { position: sticky; top: 0; z-index: 1; padding: 14px 10px 0; background: var(--paper); }
 .scope { padding: 4px 10px 0; font-size: 15px; color: var(--muted); }
-#find { padding-bottom: 14px; } #find .none { padding: 4px 20px 8px; } #found { padding: 0 10px; }
+#find { padding-bottom: 14px; max-height: min(calc(100% - 200px - var(--safe-top) - var(--safe-bottom)), calc(var(--seen, 100vh) - 82px - var(--safe-top))); } #find .none { padding: 4px 20px 8px; } #found { padding: 0 10px; }
 .field { width: calc(100% - 20px); height: 44px; margin: 0 10px 6px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: transparent; font-size: 17px; -webkit-appearance: none; appearance: none; -webkit-user-select: text; user-select: text; }
 .field::placeholder { color: var(--muted); opacity: 1; }
 .field::-webkit-search-cancel-button { display: none; }
@@ -136,7 +137,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px;
 .fonts { flex-wrap: wrap; } .fonts button { flex: 1 1 30%; } .fonts button:last-child { flex-basis: 60%; }
 .more-options { width: 100%; text-align: left; } .more-options svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; transition: transform .2s; }
 .more-options[aria-expanded=true] svg { transform: rotate(180deg); }
-.sub { padding-bottom: 8px; } .sub p { font-size: 15px; color: var(--muted); }
+.sub { display: grid; gap: 8px; padding-bottom: 8px; } .sub p { font-size: 15px; color: var(--muted); }
 .line { display: flex; align-items: center; justify-content: space-between; min-height: 48px; gap: 16px; }
 .stepper { display: flex; align-items: center; gap: 6px; }
 .stepper button { width: 60px; height: 44px; border: 1px solid var(--line); border-radius: 12px; font: 700 16px var(--book); }

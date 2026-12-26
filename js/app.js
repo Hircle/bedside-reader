@@ -114,7 +114,7 @@ async function importFiles(files) {
       books.push(book);
       busy.box.remove();
       showShelf();
-      if (back) notice(`Your place and bookmarks in ${book.title} are back.`);
+      if (back?.told) notice(`Your place and bookmarks in ${book.title} are back.`);
       if (kind === 'pdf' && !content.blocks.length) notice(`${book.title} is made of scanned pictures, so it will show its original pages.`);
     } catch (e) {
       busy.box.remove();
@@ -537,6 +537,8 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); reader.flip(-1); }
   if (e.key === 'Escape') menu(!view.classList.contains('menu'));
 });
+// How much is left above the keyboard, so the search results end where it begins.
+window.visualViewport?.addEventListener('resize', () => document.documentElement.style.setProperty('--seen', visualViewport.height + 'px'));
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); if (view.hidden) importFiles([...e.dataTransfer.files]); });
 document.addEventListener('gesturestart', e => e.preventDefault());

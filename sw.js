@@ -1,8 +1,8 @@
 // Keeps a complete copy of the app on the iPad so it opens with no connection.
 // tools/release.mjs fills in the version and the list of files.
-const VERSION = '3bff01ebbd0a';
+const VERSION = 'f8126ebab3e6';
 const FILES = [
-  ["app.css","2393ac486501"],
+  ["app.css","ba84c8738474"],
   ["dict/dune.txt","72d89137d65e"],
   ["dict/forms.json","04c23c369d98"],
   ["dict/words-a.json","cf976cb3a22b"],
@@ -60,8 +60,8 @@ const FILES = [
   ["icons/icon-192.png","3e8796698061"],
   ["icons/icon-512.png","d287a3c00524"],
   ["./","75a56b6e7e98"],
-  ["js/app.js","e3df26ca77c2"],
-  ["js/backup.js","2daefad97424"],
+  ["js/app.js","9fb117230494"],
+  ["js/backup.js","b0875c888790"],
   ["js/blocks.js","0d64b5058600"],
   ["js/curl.js","bbf3b2d09f3f"],
   ["js/db.js","8a7b78f6afa3"],
@@ -72,11 +72,11 @@ const FILES = [
   ["js/notes.js","190e72901f30"],
   ["js/pace.js","3fd394956d0a"],
   ["js/pdf.js","28e74e0f39ff"],
-  ["js/reader.js","89667ced7d0d"],
+  ["js/reader.js","cd19dce4e833"],
   ["js/search.js","86c711845697"],
   ["js/settings.js","305d9f4f2032"],
   ["js/ui.js","26fb5c9dc558"],
-  ["js/welcome.js","729a0f85d35d"],
+  ["js/welcome.js","79d68f97f191"],
   ["manifest.webmanifest","df406bf62ddd"],
   ["vendor/fflate.js","5b481cfde32c"],
   ["vendor/hyphen-en-us.js","8be2d9af7b4e"],

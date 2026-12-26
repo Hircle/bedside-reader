@@ -14,9 +14,14 @@ Books, reading positions and bookmarks are stored only on the iPad. Nothing is u
 | `js/layout.js` | Sets the blocks into pages: line breaks, hyphenation, page breaks |
 | `js/curl.js` | Draws the pages and the page curl with WebGL |
 | `js/reader.js` | Reading position, page drawing, gestures, bookmarks |
-| `js/app.js` | Library, menus and settings |
+| `js/app.js`, `js/ui.js` | Library, menus and settings |
+| `js/settings.js` | Colours, saved settings and the change of colours in the evening |
+| `js/search.js`, `js/find-sheet.js` | Search, which stops at the page being read unless asked |
+| `js/notes.js` | Footnotes that open on the page |
+| `js/pace.js` | Learns the reading speed, to show minutes left |
+| `js/backup.js` | Saves places, bookmarks and settings to a file and restores them |
 | `js/dictionary.js`, `dict/` | Word meanings. `dict/dune.txt` is original and spoiler-free, so please keep it that way |
-| `js/db.js` | Storage on the device |
+| `js/db.js` | Storage on the device. The reading place is kept in a small record of its own |
 
 There is no build step. After a change, run `node tools/release.mjs` so installed copies pick it up.
 

@@ -92,7 +92,8 @@ export function claimWaiting(book) {
   const waiting = stored(WAITING, []), { pairs, missing } = pairUp(waiting, [book]);
   if (!pairs.length) return false;
   apply(pairs[0], true);
-  return { settle: () => { savePlace(book); store(WAITING, missing); } };
+  const { entry } = pairs[0];
+  return { told: !!(entry.pos || entry.marks.length), settle: () => { savePlace(book); store(WAITING, missing); } };
 }
 
 async function restore(backup, { pairs, missing }, useOlder, useSettings) {
@@ -125,6 +126,7 @@ export async function showBackup({ books, installed, ask, notice, done }) {
     const last = stored(LAST, null);
     const saved = () => { store(LAST, Date.now()); said.textContent = 'Done. Keep the file somewhere outside this app, such as iCloud Drive.'; };
     const save = async () => {
+      said.textContent = '';
       const { file, share } = fileFor(books());
       if (share) {
         try { await navigator.share({ files: [file] }); saved(); }

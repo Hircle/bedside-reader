@@ -519,8 +519,8 @@ export class Reader {
     this.finishTurn();
     const from = this.at, to = Math.max(0, Math.min(this.lastSpot, this.spotOf(page))), jump = remember && to !== from;
     if (jump) {
-      // Several jumps in a row, with no reading in between, still lead back to where the first one began.
-      const hopping = this.book.back && this.hop?.at === from && Date.now() - this.hop.time < 60000;
+      // Several jumps in a row, with no reading in between, still lead back to where the first one began. A link always leads back to itself.
+      const hopping = remember !== 'link' && this.book.back && this.hop?.at === from && Date.now() - this.hop.time < 30000;
       if (!hopping) this.book.back = this.pos;
       this.hop = { at: to, time: Date.now() };
     }
@@ -616,7 +616,7 @@ export class Reader {
     else this.on.tap?.();
   }
 
-  follow(block) { this.goto(1 + pageAt(this.pages.slice(1), block), true); }
+  follow(block) { this.goto(1 + pageAt(this.pages.slice(1), block), 'link'); }
 
   // Where a search result lies on the screen, as boxes. It must be on a page that is showing.
   boxesFor({ b, o, match }) {
