@@ -63,6 +63,7 @@ export class Reader {
     await loadFont(settings.font);
     if (this.job !== job || this.book !== book) return;
 
+    this.on.measure?.();
     // Ask the page itself for the space and the iPad's status bar and home bar insets.
     const inset = (id, side) => parseFloat(getComputedStyle(document.getElementById(id))['padding' + side]) || 0;
     const { width: W, height: H } = this.canvas.parentElement.getBoundingClientRect();
@@ -81,8 +82,8 @@ export class Reader {
       const size = settings.size * scale;
       const wide = { narrow: 0.075, normal: 0.105, wide: 0.15 }[settings.margins];
       this.mx = Math.round(Math.max(this.w * wide, (this.w - size * 38) / 2));
-      this.my = this.top + 56;
-      this.box = { width: this.w - this.mx * 2, height: this.h - this.my - 50 };
+      this.my = this.top + 62;
+      this.box = { width: this.w - this.mx * 2, height: this.h - this.my - 46 };
       pages = await paginate(content.blocks, content.images, {
         ...this.box, size, leading: settings.leading, family, justify: settings.justify, lang: content.lang,
       }, () => this.job === job);
@@ -259,7 +260,7 @@ export class Reader {
       g.fillStyle = t.muted;
       const ui = '"Literata", Georgia, serif';
       const fit = (s, max) => { if (g.measureText(s).width <= max) return s; while (s && g.measureText(s + '…').width > max) s = s.slice(0, -1); return s.trimEnd() + '…'; };
-      const room = w - mx * 2, y = top + 30, fy = h - 14;
+      const room = w - mx * 2, y = top + 38, fy = h - 14;
       const left = this.spread && n % 2 === 1;
       g.font = `italic 13px ${ui}`;
       const title = this.book.title, author = this.book.author ?? '';

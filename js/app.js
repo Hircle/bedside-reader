@@ -24,8 +24,26 @@ function applyTheme() {
   for (const k of ['paper', 'desk', 'ink', 'head', 'muted', 'accent']) root.style.setProperty('--' + k, t[k]);
   root.style.setProperty('--tint', t.tint);
   root.style.colorScheme = t.dark ? 'dark' : 'light';
-  document.querySelector('meta[name=theme-color]').content = t.desk;
   $('dim').style.opacity = settings.dim / 100;
+  matchEdges();
+}
+
+// iPadOS paints the strip behind the clock, and any gap at the bottom, in these colours.
+function matchEdges() {
+  const t = THEMES[settings.theme], reading = !$('reader').hidden && !$('reader').classList.contains('menu');
+  const part = (hex, i) => parseInt(hex.slice(i, i + 2), 16);
+  const dimmed = [1, 3, 5].map(i => Math.round(part(reading ? t.paper : t.desk, i) * (1 - settings.dim / 100) + part('#0c0400', i) * settings.dim / 100));
+  const edge = `rgb(${dimmed})`;
+  document.documentElement.style.setProperty('--edge', edge);
+  document.querySelector('meta[name=theme-color]').content = edge;
+}
+
+function measureGap() {
+  const probe = el('div');
+  probe.style.cssText = 'position:absolute;visibility:hidden;width:0;height:100vh;height:100lvh';
+  document.body.append(probe);
+  document.documentElement.classList.toggle('short', installed && probe.offsetHeight - innerHeight >= 15);
+  probe.remove();
 }
 
 /* ---------- library ---------- */
@@ -64,6 +82,7 @@ function notice(text, bar = false) {
 }
 
 async function importFiles(files) {
+  busyImporting++;
   for (const file of files) {
     const name = file.name.replace(/\.(epub|pdf)$/i, '').replace(/_/g, ' ').trim();
     const busy = notice(`Adding ${name}`, true);
@@ -92,13 +111,18 @@ async function importFiles(files) {
       notice(`${name} wasn’t added. ${full ? 'There isn’t enough free space on this iPad.' : e instanceof ImportError ? e.message : 'Something in the file couldn’t be read.'}`);
     }
   }
+  busyImporting--;
   navigator.storage?.persist?.().catch(() => {});
 }
 
 function ask(build) {
   const d = $('dialog');
-  d.replaceChildren(...build(() => d.close()));
-  d.showModal();
+  // Not showModal(): that would cover the band that keeps the top of the screen clear.
+  const close = () => { d.close(); $('scrim').hidden = true; $('library').inert = false; };
+  d.replaceChildren(...build(close));
+  $('scrim').onclick = close; $('scrim').hidden = false; $('library').inert = true;
+  d.onkeydown = e => { if (e.key === 'Escape') close(); };
+  d.show();
 }
 
 function bookMenu(book) {
@@ -137,6 +161,7 @@ const view = $('reader');
 let jumpFrom = null, wake = null, wakeTimer;
 
 const reader = new Reader($('pages'), {
+  measure: measureGap,
   busy: on => { $('opening').hidden = !on; },
   tap: () => menu(true),
   touch: () => { $('jump-back').hidden = true; const open = view.classList.contains('menu'); if (open) menu(false); return open; },
@@ -150,7 +175,7 @@ const reader = new Reader($('pages'), {
 });
 
 async function openBook(book) {
-  $('library').hidden = true; view.hidden = false;
+  $('library').hidden = true; view.hidden = false; matchEdges();
   $('top-title').firstElementChild.textContent = book.title;
   $('top-title').lastElementChild.textContent = book.author ?? '';
   $('jump-back').hidden = true;
@@ -164,9 +189,9 @@ async function openBook(book) {
 function closeBook() {
   reader.close(); menu(false);
   try { localStorage.removeItem('bedside-open'); } catch { /* storage is off */ }
-  view.hidden = true; $('library').hidden = false;
+  view.hidden = true; $('library').hidden = false; matchEdges();
   wake?.release().catch(() => {}); wake = null;
-  showShelf();
+  showShelf(); useUpdate();
 }
 
 function showPlace(i) {
@@ -188,7 +213,7 @@ function showPlace(i) {
 }
 
 function menu(on) {
-  view.classList.toggle('menu', on);
+  view.classList.toggle('menu', on); matchEdges();
   $('top').inert = $('bottom').inert = !on;
   if (!on) sheet(null);
 }
@@ -330,16 +355,27 @@ function installHint() {
     'Tap Safari’s Share button, then Add to Home Screen, and open it from the new icon. Books you import here in Safari won’t show up there.'));
 }
 
+// Updates download by themselves and are switched on from the library, never in the middle of a book.
+let updates = null, busyImporting = 0;
+function useUpdate() {
+  if (updates?.waiting && view.hidden && $('scrim').hidden && !busyImporting) updates.waiting.postMessage('take-over');
+}
+async function keepUpdated() {
+  if (!('serviceWorker' in navigator) || self !== top) return;
+  try {
+    let first = !navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (first) first = false; else location.reload(); });
+    updates = await navigator.serviceWorker.register('sw.js');
+    useUpdate();
+    updates.addEventListener('updatefound', () => updates.installing?.addEventListener('statechange', useUpdate));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) updates.update().catch(() => {}); });
+  } catch (e) { console.warn('Offline copy not saved', e); }
+}
+
 async function start() {
-  applyTheme();
+  measureGap(); applyTheme();
   installHint();
-  if ('serviceWorker' in navigator && self === top) {
-    // A new version waits until the next launch, then takes over before a book is opened.
-    let fresh = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (fresh) location.reload(); });
-    navigator.serviceWorker.register('sw.js').then(reg => { if (reg.waiting) { fresh = true; reg.waiting.postMessage('take-over'); } })
-      .catch(e => console.warn('Offline copy not saved', e));
-  }
+  keepUpdated();
   await Promise.all(['400 20px Literata', '700 20px Literata', 'italic 400 20px Literata'].map(f => document.fonts.load(f).catch(() => {})));
   try {
     books = await db.listBooks();
