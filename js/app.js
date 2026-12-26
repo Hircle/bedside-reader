@@ -30,9 +30,12 @@ function applyTheme() {
 
 // iPadOS paints the strip behind the clock, and any gap at the bottom, in these colours.
 function matchEdges() {
-  const t = THEMES[settings.theme], reading = !$('reader').hidden && !$('reader').classList.contains('menu');
+  const t = THEMES[settings.theme], reading = !$('reader').hidden && !$('reader').classList.contains('menu') && reader.at !== 0;
   const part = (hex, i) => parseInt(hex.slice(i, i + 2), 16);
-  const dimmed = [1, 3, 5].map(i => Math.round(part(reading ? t.paper : t.desk, i) * (1 - settings.dim / 100) + part('#0c0400', i) * settings.dim / 100));
+  const over = (base, hex, k) => base.map((v, n) => Math.round(v * (1 - k) + part(hex, 1 + n * 2) * k));
+  let dimmed = [1, 3, 5].map(i => part(reading ? t.paper : t.desk, i));
+  if (!$('scrim').hidden) dimmed = over(dimmed, '#1e0e04', 0.5);
+  dimmed = over(dimmed, '#0c0400', settings.dim / 100);
   const edge = `rgb(${dimmed})`;
   document.documentElement.style.setProperty('--edge', edge);
   document.querySelector('meta[name=theme-color]').content = edge;
@@ -118,9 +121,9 @@ async function importFiles(files) {
 function ask(build) {
   const d = $('dialog');
   // Not showModal(): that would cover the band that keeps the top of the screen clear.
-  const close = () => { d.close(); $('scrim').hidden = true; $('library').inert = false; };
+  const close = () => { d.close(); $('scrim').hidden = true; $('library').inert = false; matchEdges(); };
   d.replaceChildren(...build(close));
-  $('scrim').onclick = close; $('scrim').hidden = false; $('library').inert = true;
+  $('scrim').onclick = close; $('scrim').hidden = false; $('library').inert = true; matchEdges();
   d.onkeydown = e => { if (e.key === 'Escape') close(); };
   d.show();
 }
@@ -165,7 +168,7 @@ const reader = new Reader($('pages'), {
   busy: on => { $('opening').hidden = !on; },
   tap: () => menu(true),
   touch: () => { $('jump-back').hidden = true; const open = view.classList.contains('menu'); if (open) menu(false); return open; },
-  change: info => { showPlace(info); stayAwake(); },
+  change: info => { showPlace(info); matchEdges(); stayAwake(); },
   jumped: from => {
     jumpFrom = from;
     const b = $('jump-back');

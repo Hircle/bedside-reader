@@ -71,8 +71,9 @@ export class Reader {
     this.spread = W > H && W >= 700;
     const foot = BAR + inset('strip', 'Bottom');
     this.w = Math.floor(this.spread ? W / 2 : W);
-    this.h = Math.floor(H - foot);
-    this.top = inset('top', 'Top');
+    const band = Math.ceil(document.getElementById('top-band').offsetHeight);
+    this.canvas.style.top = band + 'px';              // pages start below the clock
+    this.h = Math.floor(H - foot - band);
 
     let pages;
     if (this.view === 'pages') {
@@ -82,7 +83,7 @@ export class Reader {
       const size = settings.size * scale;
       const wide = { narrow: 0.075, normal: 0.105, wide: 0.15 }[settings.margins];
       this.mx = Math.round(Math.max(this.w * wide, (this.w - size * 38) / 2));
-      this.my = this.top + 62;
+      this.my = 66;
       this.box = { width: this.w - this.mx * 2, height: this.h - this.my - 46 };
       pages = await paginate(content.blocks, content.images, {
         ...this.box, size, leading: settings.leading, family, justify: settings.justify, lang: content.lang,
@@ -254,13 +255,13 @@ export class Reader {
   }
 
   drawFurniture(g, n) {
-    const t = this.theme, { w, h, top } = this;
+    const t = this.theme, { w, h } = this;
     const mx = this.view === 'pages' ? 28 : this.mx;
     if (settings.details) {
       g.fillStyle = t.muted;
       const ui = '"Literata", Georgia, serif';
       const fit = (s, max) => { if (g.measureText(s).width <= max) return s; while (s && g.measureText(s + '…').width > max) s = s.slice(0, -1); return s.trimEnd() + '…'; };
-      const room = w - mx * 2, y = top + 38, fy = h - 14;
+      const room = w - mx * 2, y = 42, fy = h - 14;
       const left = this.spread && n % 2 === 1;
       g.font = `italic 13px ${ui}`;
       const title = this.book.title, author = this.book.author ?? '';
@@ -279,7 +280,7 @@ export class Reader {
       g.textAlign = 'left';
     }
     if (this.isMarked(n)) {
-      const x = w - 40, b = top + 46;
+      const x = w - 40, b = 46;
       g.fillStyle = t.ribbon;
       g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 20, 0); g.lineTo(x + 20, b); g.lineTo(x + 10, b - 9); g.lineTo(x, b); g.fill();
     }
@@ -345,7 +346,7 @@ export class Reader {
     }
     if (c.loading) return;
     c.loading = true;
-    const top = this.top + 40, room = this.h - top - 34;
+    const top = 52, room = this.h - top - 34;
     this.pdf ??= Promise.all([import('./pdf.js'), getFile(this.book.id)]).then(([m, f]) => { this.drawPdf = m.drawPdfPage; return m.openPdf(f.buf); });
     this.pdf.then(pdf => this.cache.get(n) === c && this.drawPdf(pdf, this.pages[n].pdf, this.w - 24, room, this.dpr)).then(im => {
       if (!im || this.cache.get(n) !== c) return;
@@ -517,7 +518,7 @@ export class Reader {
   tap(x, y) {
     if (this.on.touch?.()) return;                       // the tap only closed a menu
     const W = this.spread ? this.w * 2 : this.w;
-    if (x > W - 76 && y < this.top + 60 && this.shown().at(-1) > 0) return this.toggleMark();
+    if (x > W - 76 && y < 64 && this.shown().at(-1) > 0) return this.toggleMark();
     if (!this.turn) {
       const link = this.linkAt(x, y);
       if (link !== undefined) return this.goto(1 + pageAt(this.pages.slice(1), link), true);

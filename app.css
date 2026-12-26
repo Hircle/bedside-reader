@@ -10,10 +10,10 @@
 * { box-sizing: border-box; margin: 0; min-width: 0; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 
-/* iPadOS blurs the top of a Home Screen app unless something solid is fixed along its top edge.
-   This band is what it looks for. It is clipped to (no) text, so it never shows. It must stay on top
-   of everything, because the blur can stick once it has appeared. */
-#top-band { position: fixed; top: 0; left: 0; width: 100%; height: 12px; z-index: 2147483647; pointer-events: none; background-color: var(--edge, var(--desk)); -webkit-background-clip: text; background-clip: text; }
+/* iPadOS fades out whatever a Home Screen app shows behind the clock, unless something solid is fixed there.
+   So this plain strip holds that space and nothing in the app goes under it. Keep it on top of everything,
+   because the fade can stick once it has appeared. */
+#top-band { position: fixed; top: 0; left: 0; width: 100%; height: max(12px, var(--safe-top)); z-index: 2147483647; pointer-events: none; background: var(--edge, var(--desk)); }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--edge, var(--desk)); }
 body { color: var(--ink); font: 16px/1.4 var(--ui); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; }
 button, input, select { font: inherit; color: inherit; }
