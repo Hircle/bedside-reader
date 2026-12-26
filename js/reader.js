@@ -35,6 +35,7 @@ export class Reader {
     const token = this.token = {};
     this.book = book;
     this.pos = book.pos ?? { b: 0, o: 0, pg: 1, cover: true };
+    this.on.busy?.(true);
     const content = await getContent(book.id);
     if (this.token !== token) return;
     if (!content) throw new Error('This book’s text is missing from the iPad. Remove it and import it again.');
@@ -58,6 +59,7 @@ export class Reader {
     this.pictures.clear();
     this.pdf?.then(p => p.loadingTask.destroy()).catch(() => {});
     this.pdf = null; this.book = null; this.content = null;
+    this.on.busy?.(false);
   }
 
   drop(page) { this.stage.forget(page); page.width = page.height = 0; }
@@ -65,7 +67,7 @@ export class Reader {
 
   // This place came from a backup made with another edition of the file, so find the nearest matching spot.
   settleIn(book) {
-    const { blocks } = this.content, plain = s => s.replace(/\s+/g, ' ');
+    const { blocks } = this.content, plain = s => s.replace(/\s+/g, ' ').replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
     if (!blocks.length) { delete book.loose; return; }
     const at = Math.max(0, this.sums.findIndex(n => n >= book.frac * this.sums.at(-1)));
     if (book.loose === 'place' && !book.pos?.cover) this.pos = book.pos = { b: Math.min(at, blocks.length - 1), o: 0, pg: blocks[at]?.pg };
@@ -521,12 +523,12 @@ export class Reader {
     if (jump) {
       // Several jumps in a row, with no reading in between, still lead back to where the first one began. A link always leads back to itself.
       const hopping = remember !== 'link' && this.book.back && this.hop?.at === from && Date.now() - this.hop.time < 30000;
-      if (!hopping) this.book.back = this.pos;
+      if (!hopping) this.book.back = this.pos.cover ? null : this.pos;      // nobody needs a way back to the cover
       this.hop = { at: to, time: Date.now() };
     }
     this.at = to;
     this.changed(); this.paint();
-    if (jump) this.on.jumped?.();
+    if (jump && this.book.back) this.on.jumped?.();
   }
   // The page a jump began on, or null if there is none or it is showing now.
   get backPage() {
@@ -611,7 +613,7 @@ export class Reader {
       if (link && isNote(link, this.content) && this.on.note?.(link)) return;
       if (link) return this.follow(link.to);
     }
-    if (x < W * 0.27) this.flip(-1, Math.max(this.h * 0.55, y));
+    if (x < W * 0.27) this.flip(settings.bothNext ? 1 : -1, Math.max(this.h * 0.55, y));
     else if (x > W * 0.73) this.flip(1, Math.max(this.h * 0.55, y));
     else this.on.tap?.();
   }

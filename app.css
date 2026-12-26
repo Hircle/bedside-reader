@@ -55,7 +55,7 @@ h1 { font: 700 38px/1.1 var(--book); color: var(--head); letter-spacing: -.01em;
 
 /* ---------- reader ---------- */
 #reader { position: fixed; inset: 0; background: var(--paper); }
-#pages { position: absolute; left: 50%; top: 0; transform: translateX(-50%); touch-action: none; }
+#pages { outline: 1px solid transparent; position: absolute; left: 50%; top: 0; transform: translateX(-50%); touch-action: none; }
 #strip { position: absolute; inset: auto 0 0; height: calc(30px + var(--safe-bottom)); padding: 0 28px var(--safe-bottom); background: var(--paper); display: grid; grid-template-columns: 220px 1fr 220px; align-items: center; gap: 18px; font: 13px var(--book); color: var(--muted); font-variant-numeric: tabular-nums; }
 #strip-right { text-align: right; }
 /* Tapping this changes what it says. It reaches down over the home bar's space, and only as far up as 44px needs. */
@@ -86,7 +86,7 @@ h1 { font: 700 38px/1.1 var(--book); color: var(--head); letter-spacing: -.01em;
 #bottom { bottom: 0; transform: translateY(14px); padding: 14px 40px calc(var(--safe-bottom) + 14px); border-top: 1px solid var(--line); }
 #where { display: flex; justify-content: space-between; gap: 24px; font-size: 15px; font-variant-numeric: tabular-nums; }
 #where-chapter { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--book); }
-#where-page { color: var(--muted); white-space: nowrap; }
+#where-page { font-family: var(--book); color: var(--muted); white-space: nowrap; }
 #back-to { display: block; min-height: 44px; margin: 0 auto -8px; padding: 0 18px; color: var(--accent); font-weight: 700; }
 
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; background: none; display: block; touch-action: none; }
@@ -137,13 +137,14 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px;
 .fonts { flex-wrap: wrap; } .fonts button { flex: 1 1 30%; } .fonts button:last-child { flex-basis: 60%; }
 .more-options { width: 100%; text-align: left; } .more-options svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; transition: transform .2s; }
 .more-options[aria-expanded=true] svg { transform: rotate(180deg); }
+#look .hint { font-size: 15px; color: var(--muted); padding-bottom: 8px; }
 .sub { display: grid; gap: 8px; padding-bottom: 8px; } .sub p { font-size: 15px; color: var(--muted); }
 .line { display: flex; align-items: center; justify-content: space-between; min-height: 48px; gap: 16px; }
 .stepper { display: flex; align-items: center; gap: 6px; }
 .stepper button { width: 60px; height: 44px; border: 1px solid var(--line); border-radius: 12px; font: 700 16px var(--book); }
 .stepper button + output + button { font-size: 24px; }
 .stepper.wide button { font: 24px var(--ui); } .stepper.wide output { width: 48px; }
-.stepper output { width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper output { font-family: var(--book); width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
 .switch { width: 54px; height: 32px; border-radius: 16px; background: var(--line); position: relative; flex: none; transition: background .2s; }
 .switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 26px; height: 26px; border-radius: 50%; background: var(--paper); transition: transform .2s; }
 .switch::before { content: ""; position: absolute; inset: -6px 0; }

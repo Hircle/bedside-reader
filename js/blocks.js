@@ -17,7 +17,9 @@ export class ImportError extends Error {}
 //  - Badly converted books hold a stray "?" where a hyphen may break a line ("bird-?bright"), or a stray space.
 //  - Spaced dots become one … that can't stretch or split over two lines.
 //  - Long dashes become shorter ones with a space on each side.
+//  - Typewriter quotes become curly ones.
 export function mend(s, prev = '', next = '') {
+  if (/["']/.test(s)) s = curlQuotes(s, prev, next);
   if (/[?\ufffd]/.test(s)) {
     s = s.replace(/([\p{L}\p{N}][-\u2010\u2011])[?\ufffd]+(?=[\p{L}\p{N}]|$)/gu, (m, a, at) => (at + m.length < s.length || /[\p{L}\p{N}]/u.test(next) ? a : m));
     if (/[-\u2010\u2011]$/.test(prev)) s = s.replace(/^[?\ufffd]+(?=[\p{L}\p{N}])/u, '');
@@ -30,6 +32,25 @@ export function mend(s, prev = '', next = '') {
     const left = l || (before && !/[\s“‘"'(\[–—]/.test(before) && after && !/[\s”’"'.,;:!?)\]–—]/.test(after)) ? ' ' : '';
     const right = r || (after && !/[\s”’"'.,;:!?)\]–—]/.test(after) && before && !/[\s“‘"'(\[–—]/.test(before)) ? ' ' : '';
     return left + '–' + right;
+  });
+}
+// Contractions that start with an apostrophe, which must not be taken for an opening quote.
+const CLIPPED = /^(?:tis|twas|twere|twill|twould|em|cause|til|till|bout|round|ere|n|\d\ds?)(?![\p{L}\p{N}])/iu;
+
+function curlQuotes(s, prev, next) {
+  const around = (at, all) => [at ? all[at - 1] : prev.slice(-1), at + 1 < all.length ? all[at + 1] : next[0] ?? ''];
+  s = s.replace(/"/g, (m, at, all) => {
+    const [before, after] = around(at, all);
+    if (/^[\s(\[{‘“']?$/.test(before)) return !after || /\s/.test(after) ? m : '“';
+    return /[–—-]/.test(before) && /[\p{L}\p{N}…'‘]/u.test(after) ? '“' : '”';
+  });
+  return s.replace(/'/g, (m, at, all) => {
+    const [before, after] = around(at, all);
+    if (!/^[\s(\[{“"–—]?$/.test(before)) return '’';
+    if (!/[\p{L}\p{N}…]/u.test(after)) return before && !/\s/.test(before) ? '’' : m;
+    const rest = all.slice(at + 1);
+    // An opening quote has a partner further on. Without one it stands for missing letters ('ave).
+    return !CLIPPED.test(rest) && /[^\s]'(?![\p{L}\p{N}])/u.test(rest) ? '‘' : '’';
   });
 }
 export function mendBook({ blocks, toc }) {

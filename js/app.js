@@ -302,7 +302,7 @@ function showPlace(i) {
   $('strip-left').textContent = cornerText(i);
   const back = reader.backPage;
   $('back-to').hidden = back === null;
-  $('back-to').textContent = back ? `Back to page ${back}` : 'Back to the cover';
+  $('back-to').textContent = `Back to page ${back}`;
   $('strip-right').textContent = `${pct}%`;
   $('where-chapter').textContent = cover ? 'Cover' : i.chapter;
   $('where-page').textContent = cover ? `${i.total} pages` : (i.page && i.page !== i.end ? `Pages ${i.page} and ${i.end}` : `Page ${i.end}`) + ` of ${i.total}`;
@@ -474,6 +474,8 @@ function showLook() {
   opener.innerHTML = '<span>More options</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
   if (!original) more.append(toggle('Straight right edge', 'justify', relayout));
   more.append(toggle('Show title and page details', 'details', () => { reader.applyTheme(); showPlace(reader.info); }));
+  more.append(toggle('Tap either side for the next page', 'bothNext', showLook));
+  if (settings.bothNext) more.append(el('p', { className: 'hint', textContent: 'Swipe right to go back a page.' }));
   more.append(toggle('Slide up or down the left edge to dim', 'slideDim'));
   more.append(switchLine('Change colours in the evening', settings.evening, on => { setEvening(on); recolour(); }));
   if (settings.evening) {

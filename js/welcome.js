@@ -6,7 +6,7 @@ export function welcomeBook() {
   const blocks = [
     h('Turning pages', true),
     p('Put a finger near the edge of this page and drag it slowly across. The paper bends and follows you, and if you change your mind you can lay it back down. Let go past the middle and the page turns.'),
-    p('For a quick turn, tap the right side of the page to go forward or the left side to go back.'),
+    p('For a quick turn, tap the right side of the page to go forward or the left side to go back. If you lie on one side, there is a setting that lets you tap either side to go forward.'),
     p('Hold the iPad sideways to see two pages at once, like an open book. Hold it upright for one large page. You keep your place when you switch.'),
     h('Finding your way', true),
     p('Tap the middle of the page to show the controls, and tap again to put them away. The slider along the bottom moves you quickly through the book. After any jump, the same panel has a way back to the page you left.'),

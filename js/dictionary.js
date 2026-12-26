@@ -59,7 +59,10 @@ async function english(text) {
   const forms = await once('forms.json', r => r.json());
   const entry = async t => {
     const list = await once(`words-${t[0]}.json`, r => r.json());
-    return Object.hasOwn(list, t) ? { word: t, senses: list[t] } : null;
+    if (!Object.hasOwn(list, t)) return null;
+    // Meanings marked ^ belong to a name, such as a place, so they need a capital letter on the page.
+    const senses = list[t].map(([kind, all]) => [kind, all.filter(d => d[0] !== '^' || /^\p{Lu}/u.test(text)).map(d => d.replace(/^\^/, ''))]).filter(([, all]) => all.length);
+    return senses.length ? { word: t, senses } : null;
   };
   // "spoke" is most often from "speak", but it is a word of its own too: give both.
   const found = [];
