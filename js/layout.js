@@ -124,7 +124,10 @@ function breakLines(block, o) {
     const u = units[i];
     if (u.nl) { emit(true); continue; }
     const sp = line.length ? u.sp : 0;
-    if (used + sp + u.w <= room + 0.01) { line.push(u); used += sp + u.w; continue; }
+    // Keep a dash on the same line as the word before it.
+    const next = units[i + 1], dash = line.length && next?.parts.length === 1 && next.parts[0].s === '–' ? next.sp + next.w : 0;
+    if (used + sp + u.w + dash <= room + 0.01) { line.push(u); used += sp + u.w; continue; }
+    if (dash && used + sp + u.w <= room + 0.01) { emit(); i--; continue; }
     const split = o.breakWords !== false && room - used - sp > size * 1.2 ? hyphenate(u, room - used - sp, hyphens) : null;
     if (split) { line.push(split[0]); used += sp + split[0].w; units[i] = split[1]; emit(); i--; continue; }
     if (line.length) { emit(); i--; continue; }

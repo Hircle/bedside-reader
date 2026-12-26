@@ -12,6 +12,7 @@ export function welcomeBook() {
     p('Tap the middle of the page to show the controls, and tap again to put them away. The slider along the bottom moves you quickly through the book.'),
     p('The button with three lines opens the *contents* and your *bookmarks*. To bookmark a page, tap its top right corner. A ribbon marks the spot, and tapping it again takes the ribbon away.'),
     p('At the foot of the screen you can see how much of the chapter is left and how far through the book you are.'),
+    p('To look up a word, press and hold it. This works without the internet. In a Dune book you also get a list of Dune words, next to your bookmarks.'),
     h('Reading at night', true),
     p('Tap the middle of the page and then *Aa* to choose the colours. *Cream* and *Lamplight* suit the evening. *Night* and *Ember* are for a dark room. If the iPad’s lowest brightness is still too much, the dimmer below the colours takes it further.'),
     p('For the least blue light, turn on Night Shift as well. It is in the iPad’s Settings under Display and Brightness.'),

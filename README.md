@@ -15,8 +15,9 @@ Books, reading positions and bookmarks are stored only on the iPad. Nothing is u
 | `js/curl.js` | Draws the pages and the page curl with WebGL |
 | `js/reader.js` | Reading position, page drawing, gestures, bookmarks |
 | `js/app.js` | Library, menus and settings |
+| `js/dictionary.js`, `dict/` | Word meanings. `dict/dune.txt` is original and spoiler-free, so please keep it that way |
 | `js/db.js` | Storage on the device |
 
 There is no build step. After a change, run `node tools/release.mjs` so installed copies pick it up.
 
-It uses [pdf.js](https://github.com/mozilla/pdf.js), [fflate](https://github.com/101arrowz/fflate), [Hypher](https://github.com/bramstein/hypher) and the fonts Literata, EB Garamond and Atkinson Hyperlegible. Their licences sit beside them.
+It uses [pdf.js](https://github.com/mozilla/pdf.js), [fflate](https://github.com/101arrowz/fflate), [Hypher](https://github.com/bramstein/hypher) and the fonts Literata, EB Garamond and Atkinson Hyperlegible. Everyday word meanings come from Princeton WordNet. Their licences sit beside them.

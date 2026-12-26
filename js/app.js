@@ -3,6 +3,7 @@ import { ImportError } from './blocks.js';
 import { Reader, drawPlainCover } from './reader.js';
 import { FONTS } from './layout.js';
 import { THEMES, settings, change } from './settings.js';
+import { duneWords, isDune, lookUp } from './dictionary.js';
 import { welcomeBook } from './welcome.js';
 
 const $ = id => document.getElementById(id);
@@ -167,8 +168,14 @@ const reader = new Reader($('pages'), {
   measure: measureGap,
   busy: on => { $('opening').hidden = !on; },
   tap: () => menu(true),
-  touch: () => { $('jump-back').hidden = true; const open = view.classList.contains('menu'); if (open) menu(false); return open; },
-  change: info => { showPlace(info); matchEdges(); stayAwake(); },
+  touch: () => {
+    $('jump-back').hidden = true;
+    const open = view.classList.contains('menu') || !$('meaning').hidden;
+    if (open) { menu(false); hideMeaning(); }
+    return open;
+  },
+  hold: showMeaning,
+  change: info => { hideMeaning(); showPlace(info); matchEdges(); stayAwake(); },
   jumped: from => {
     jumpFrom = from;
     const b = $('jump-back');
@@ -177,12 +184,54 @@ const reader = new Reader($('pages'), {
   },
 });
 
+/* ---------- dictionary ---------- */
+
+let asked = 0;
+function hideMeaning() { asked++; $('meaning').hidden = true; $('word-marks').replaceChildren(); }
+
+function duneEntry(entry) {
+  return el('section', {}, el('h2', { textContent: entry.word }), el('small', { textContent: 'Dune words' }), el('p', { textContent: entry.meaning }));
+}
+
+async function showMeaning({ words, at }) {
+  menu(false); hideMeaning();
+  const mine = asked;
+  let found;
+  try { found = await lookUp(words, at, isDune(reader.book)); } catch (e) { console.warn(e); }
+  if (mine !== asked || view.hidden) return;
+  const picked = found ? words.slice(found.from, found.to + 1) : [words[at]];
+  const page = $('pages').getBoundingClientRect();
+  $('word-marks').replaceChildren(...picked.map(w => {
+    const m = el('i');
+    Object.assign(m.style, { left: page.left + w.x - 3 + 'px', top: page.top + w.y + 'px', width: w.w + 6 + 'px', height: w.h + 'px' });
+    return m;
+  }));
+  const parts = [];
+  if (found?.dune) parts.push(duneEntry(found.dune));
+  for (const e of found?.english ?? []) {
+    parts.push(el('section', {}, el('h2', { textContent: e.word === found.word.toLowerCase() ? found.word : e.word }), ...e.senses.flatMap(([pos, defs]) => [
+      el('small', { textContent: pos }), el('ol', { className: defs.length > 1 ? '' : 'one' }, ...defs.map(d => el('li', { textContent: d }))),
+    ])));
+  }
+  if (!parts.length) parts.push(el('section', {}, el('h2', { textContent: found?.word ?? words[at].text }), el('p', { textContent: found ? 'There’s no entry for this word.' : 'The dictionary isn’t on this iPad yet. Connect to the internet once and try again.' })));
+  const card = $('meaning');
+  card.replaceChildren(...parts); card.hidden = false; card.scrollTop = 0;
+  // Sit beside the word: below it if there is room, otherwise above.
+  const first = picked[0], last = picked.at(-1), W = innerWidth, H = innerHeight, cw = card.offsetWidth;
+  const below = page.top + last.y + last.h + 12, above = page.top + first.y - 12;
+  const under = H - below - 24 >= Math.min(card.scrollHeight, 220) || H - below > above;
+  card.style.maxHeight = Math.min(380, under ? H - below - 24 : above - 50) + 'px';
+  card.style.left = Math.max(14, Math.min(W - cw - 14, page.left + first.x + first.w / 2 - cw / 2)) + 'px';
+  card.style.top = under ? below + 'px' : above - card.offsetHeight + 'px';
+}
+
 async function openBook(book) {
   $('library').hidden = true; view.hidden = false; matchEdges();
   $('top-title').firstElementChild.textContent = book.title;
   $('top-title').lastElementChild.textContent = book.author ?? '';
   $('jump-back').hidden = true;
-  menu(false);
+  $('tab-dune').hidden = !isDune(book);
+  menu(false); hideMeaning();
   try {
     await reader.open(book);
     try { localStorage.setItem('bedside-open', book.id); } catch { /* storage is off */ }
@@ -190,7 +239,7 @@ async function openBook(book) {
 }
 
 function closeBook() {
-  reader.close(); menu(false);
+  reader.close(); menu(false); hideMeaning();
   try { localStorage.removeItem('bedside-open'); } catch { /* storage is off */ }
   view.hidden = true; $('library').hidden = false; matchEdges();
   wake?.release().catch(() => {}); wake = null;
@@ -216,6 +265,7 @@ function showPlace(i) {
 }
 
 function menu(on) {
+  if (on) hideMeaning();
   view.classList.toggle('menu', on); matchEdges();
   $('top').inert = $('bottom').inert = !on;
   if (!on) sheet(null);
@@ -231,9 +281,22 @@ function sheet(name) {
   if (name === 'look') showLook();
 }
 
+async function showWords() {
+  const find = el('input', { type: 'search', id: 'word-search', placeholder: 'Find a word', autocomplete: 'off', attrs: { 'aria-label': 'Find a Dune word', autocapitalize: 'off', spellcheck: 'false' } });
+  const box = el('div', { id: 'words' });
+  $('list').replaceChildren(find, box);
+  const { list } = await duneWords().catch(() => ({ list: [] }));
+  const fill = () => {
+    const want = find.value.trim().toLowerCase();
+    const some = list.filter(w => w.word.toLowerCase().includes(want));
+    box.replaceChildren(...(some.length ? some.map(duneEntry) : [el('p', { className: 'none', textContent: list.length ? 'No Dune word matches that.' : 'The word list couldn’t be loaded.' })]));
+  };
+  find.oninput = fill; fill();
+}
+
 function showList(which) {
-  $('tab-toc').setAttribute('aria-selected', which === 'toc');
-  $('tab-marks').setAttribute('aria-selected', which === 'marks');
+  for (const t of ['toc', 'marks', 'dune']) $('tab-' + t).setAttribute('aria-selected', which === t);
+  if (which === 'dune') { showWords(); return; }
   const go = page => { menu(false); reader.goto(page, true); };
   let rows;
   if (which === 'toc') {
@@ -327,6 +390,7 @@ $('open-look').onclick = () => sheet($('look').classList.contains('open') ? null
 $('mark').onclick = () => reader.toggleMark();
 $('tab-toc').onclick = () => showList('toc');
 $('tab-marks').onclick = () => showList('marks');
+$('tab-dune').onclick = () => showList('dune');
 $('jump-back').onclick = () => { $('jump-back').hidden = true; if (jumpFrom) reader.goto(reader.pageOf(jumpFrom)); };
 
 const scrub = $('scrub');

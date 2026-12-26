@@ -13,20 +13,31 @@ export const norm = s => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}
 
 export class ImportError extends Error {}
 
-// Some e-books were badly converted: an invisible "may break here" mark after a hyphen was saved as
-// a question mark, giving "bird-?bright". A real question mark never sits between a hyphen and a letter.
-const STRAY = /(?<=[\p{L}\p{N}][-\u2010\u2011])[?\ufffd]+(?=[\p{L}\p{N}])/gu;
-export const mend = s => (/[?\ufffd]/.test(s) ? s.replace(STRAY, '') : s);
+// Tidy the text of a book as it opens. prev and next are the characters on either side of s.
+//  - Badly converted books hold a stray "?" where a hyphen may break a line ("bird-?bright"), or a stray space.
+//  - Spaced dots become one … that can't stretch or split over two lines.
+//  - Long dashes become shorter ones with a space on each side.
+export function mend(s, prev = '', next = '') {
+  if (/[?\ufffd]/.test(s)) {
+    s = s.replace(/([\p{L}\p{N}][-\u2010\u2011])[?\ufffd]+(?=[\p{L}\p{N}]|$)/gu, (m, a, at) => (at + m.length < s.length || /[\p{L}\p{N}]/u.test(next) ? a : m));
+    if (/[-\u2010\u2011]$/.test(prev)) s = s.replace(/^[?\ufffd]+(?=[\p{L}\p{N}])/u, '');
+  }
+  s = s.replace(/(\p{L}-) (?!(?:and|or|to|nor|but|as|in|than|through|und|oder|et|ou)\b)(?=\p{Ll}{2})/gu, '$1');
+  s = s.replace(/[ \u00a0\u2009\u202f]*\.(?:[ \u00a0\u2009\u202f]?\.){2,}/g, '…').replace(/[ \u00a0\u2009\u202f]+…/g, '…');
+  return s.replace(/([ \u00a0\u2009\u202f]*)(?:\u2014|\u2015|(?<!-)--(?!-))([ \u00a0\u2009\u202f]*)/g, (m, l, r, at, all) => {
+    const before = at ? all[at - 1] : l ? 'x' : prev.slice(-1), after = at + m.length < all.length ? all[at + m.length] : r ? 'x' : next[0] ?? '';
+    // No space where a speaker breaks off ("But –”) or a line opens with a dash.
+    const left = l || (before && !/[\s“‘"'(\[–—]/.test(before) && after && !/[\s”’"'.,;:!?)\]–—]/.test(after)) ? ' ' : '';
+    const right = r || (after && !/[\s”’"'.,;:!?)\]–—]/.test(after) && before && !/[\s“‘"'(\[–—]/.test(before)) ? ' ' : '';
+    return left + '–' + right;
+  });
+}
 export function mendBook({ blocks, toc }) {
   for (const b of blocks) {
-    const runs = b.runs ?? [];
-    runs.forEach((r, i) => {
-      // Look across changes of style too, such as an italic word after the hyphen.
-      const before = runs[i - 1]?.[0].slice(-2) ?? '', after = runs[i + 1]?.[0].slice(0, 1) ?? '';
-      const fixed = mend(before + r[0] + after);
-      r[0] = fixed.slice(before.length, fixed.length - after.length);
-    });
-    if (b.runs) b.runs = runs.filter(r => r[0]);
+    if (!b.runs || b.k === 'pre') continue;
+    const raw = b.runs.map(r => r[0]);
+    b.runs.forEach((r, i) => { if (!(r[1] & MONO)) r[0] = mend(raw[i], raw[i - 1], raw[i + 1]); });
+    b.runs = b.runs.filter(r => r[0]);
   }
   for (const t of toc) t.title = mend(t.title);
 }

@@ -474,12 +474,19 @@ export class Reader {
       if (d || !this.pages || e.button) return;
       const [x, y] = at(e);
       d = { id: e.pointerId, x, y, x0: x, y0: y, t: e.timeStamp, v: 0, lx: x, lt: e.timeStamp };
+      const press = d;
+      press.hold = setTimeout(() => {                    // still down and not moved: look the word up
+        if (d !== press || press.turn || press.dead || this.turn) return;
+        const hit = this.wordAt(x, y);
+        if (hit) { press.dead = true; this.on.hold?.(hit); }
+      }, 420);
       try { el.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     });
     el.addEventListener('pointermove', e => {
       if (!d || e.pointerId !== d.id || !this.pages) return;
       const [x, y] = at(e), dx = x - d.x0;
       if (e.timeStamp > d.lt) { d.v = d.v * 0.6 + (x - d.lx) / (e.timeStamp - d.lt) * 0.4; d.lx = x; d.lt = e.timeStamp; }
+      if (Math.hypot(dx, y - d.y0) > 9) clearTimeout(d.hold);
       if (!d.turn && !d.dead && Math.abs(dx) > 9) {
         if (Math.abs(y - d.y0) > Math.abs(dx) * 1.6) { d.dead = true; return; }
         this.on.touch?.();
@@ -500,6 +507,7 @@ export class Reader {
     const end = e => {
       if (!d || e.pointerId !== d.id) return;
       const was = d; d = null;
+      clearTimeout(was.hold);
       if (!this.pages) return;
       const [x, y] = at(e);
       if (was.turn) {
@@ -527,6 +535,39 @@ export class Reader {
     if (x < W * 0.27) this.flip(-1, Math.max(this.h * 0.55, y));
     else if (x > W * 0.73) this.flip(1, Math.max(this.h * 0.55, y));
     else this.on.tap?.();
+  }
+
+  // The word at a point, with every word on that page and where each one lies on the screen.
+  wordAt(x, y) {
+    const right = this.spread && x > this.w;
+    const items = this.pages[this.spread ? this.at * 2 - (right ? 0 : 1) : this.at]?.items;
+    if (!items) return null;
+    const g = this.ruler ??= document.createElement('canvas').getContext('2d');
+    const ox = this.mx + (right ? this.w : 0), oy = this.my, words = [];
+    for (const it of items) {
+      if (!it.segs) continue;
+      let line = null;
+      for (const [sx, text, font, rise] of it.segs) {
+        g.font = font;
+        const px = parseFloat(/([\d.]+)px/.exec(font)[1]);
+        let from = 0;
+        for (const m of text.matchAll(/[\p{L}\p{N}\p{M}]+(?:[’'ʼ][\p{L}\p{M}]+)*/gu)) {
+          if (line && /[.,;:!?)”"…]/.test(text.slice(from, m.index))) line.stop = true;
+          from = m.index + m[0].length;
+          const left = g.measureText(text.slice(0, m.index)).width;
+          line = { text: m[0], x: ox + it.x + sx + left, y: oy + it.y + rise - px * 0.95, w: g.measureText(m[0]).width, h: px * 1.28 };
+          words.push(line);
+        }
+        if (line && /[.,;:!?)”"…]/.test(text.slice(from))) line.stop = true;
+      }
+      if (line && /\p{L}-$/u.test(it.segs.at(-1)[1])) line.split = true;
+    }
+    let at = -1, near = 14;
+    words.forEach((w, i) => {
+      const d = Math.hypot(Math.max(0, w.x - x, x - w.x - w.w), Math.max(0, w.y - y, y - w.y - w.h));
+      if (d < near) { near = d; at = i; }
+    });
+    return at < 0 ? null : { words, at };
   }
 
   linkAt(x, y) {
