@@ -13,6 +13,24 @@ export const norm = s => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}
 
 export class ImportError extends Error {}
 
+// Some e-books were badly converted: an invisible "may break here" mark after a hyphen was saved as
+// a question mark, giving "bird-?bright". A real question mark never sits between a hyphen and a letter.
+const STRAY = /(?<=[\p{L}\p{N}][-\u2010\u2011])[?\ufffd]+(?=[\p{L}\p{N}])/gu;
+export const mend = s => (/[?\ufffd]/.test(s) ? s.replace(STRAY, '') : s);
+export function mendBook({ blocks, toc }) {
+  for (const b of blocks) {
+    const runs = b.runs ?? [];
+    runs.forEach((r, i) => {
+      // Look across changes of style too, such as an italic word after the hyphen.
+      const before = runs[i - 1]?.[0].slice(-2) ?? '', after = runs[i + 1]?.[0].slice(0, 1) ?? '';
+      const fixed = mend(before + r[0] + after);
+      r[0] = fixed.slice(before.length, fixed.length - after.length);
+    });
+    if (b.runs) b.runs = runs.filter(r => r[0]);
+  }
+  for (const t of toc) t.title = mend(t.title);
+}
+
 // Merge neighbouring runs of the same style and tidy white space.
 export function tidyRuns(runs, keepSpace = false) {
   const out = [];

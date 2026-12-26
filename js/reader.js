@@ -1,5 +1,5 @@
 import { getContent, getFile, saveBook } from './db.js';
-import { textOf } from './blocks.js';
+import { textOf, mendBook } from './blocks.js';
 import { paginate, pageAt, loadFont, FONTS } from './layout.js';
 import { PageStage } from './curl.js';
 import { THEMES, settings } from './settings.js';
@@ -33,6 +33,7 @@ export class Reader {
     const content = await getContent(book.id);
     if (this.token !== token) return;
     if (!content) throw new Error('This book’s text is missing from the iPad. Remove it and import it again.');
+    mendBook(content);                                  // here, so books already on the shelf are fixed too
     this.content = content;
     this.view = content.blocks.length ? book.view ?? 'text' : 'pages';
     await this.relayout();

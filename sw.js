@@ -1,6 +1,6 @@
 // Keeps a complete copy of the app on the iPad so it opens with no connection.
 // tools/release.mjs fills in the version and the list of files.
-const VERSION = '6072ace9cfa4';
+const VERSION = 'e4a3ba9c8ea1';
 const FILES = [
   "./",
   "app.css",
