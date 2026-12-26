@@ -65,45 +65,152 @@ function unitsOf(block, size, family) {
   return units;
 }
 
-function hyphenate(unit, room, english) {
-  if (unit.parts.length !== 1) return null;
-  const p = unit.parts[0];
-  let cuts;
-  if (p.raw.includes('\u00ad')) cuts = p.raw.split('\u00ad');
+/* The places a word may be hyphenated: [{ head, w, rest, raw, tw, at }], in order. head is what stands before
+   the break and rest (tw wide) what follows it; at is how far into the word rest begins. */
+const cuts = [new Map(), new Map()];                       // by font and word, without and with English rules
+function cutsOf(unit, english) {
+  if (unit.parts.length !== 1) return [];
+  const { raw, s, font } = unit.parts[0], fonts = cuts[english ? 1 : 0];
+  let known = fonts.get(font);
+  if (!known) { if (fonts.size > 20) fonts.clear(); fonts.set(font, known = new Map()); }
+  let list = known.get(raw);
+  if (list) return list;
+  known.set(raw, list = []);
+  const soft = raw.includes('\u00ad') ? '\u00ad' : '';
+  let bits;
+  if (soft) bits = raw.split(soft);
   else {
-    const m = english && /^([^\p{L}]*)([\p{Ll}\p{Lu}][\p{Ll}’']{5,})([^\p{L}]*)$/u.exec(p.s);
-    if (!m) return null;
-    cuts = hypher.hyphenate(m[2]);
-    cuts[0] = m[1] + cuts[0];
-    cuts[cuts.length - 1] += m[3];
+    const m = english && /^([^\p{L}]*)([\p{Ll}\p{Lu}][\p{Ll}’']{5,})([^\p{L}]*)$/u.exec(s);
+    if (!m) return list;
+    bits = hypher.hyphenate(m[2]);
+    bits[0] = m[1] + bits[0];
+    bits[bits.length - 1] += m[3];
   }
-  for (let i = cuts.length - 1; i > 0; i--) {
-    const head = cuts.slice(0, i).join('');
-    if (head.replace(/[^\p{L}]/gu, '').length < 3) return null;
-    const w = measure(p.font, head + '-');
-    if (w > room) continue;
-    const tail = cuts.slice(i).join(p.raw.includes('\u00ad') ? '\u00ad' : '');
-    const shown = tail.replace(/\u00ad/g, '');
-    return [
-      { ...unit, parts: [{ ...p, s: head + '-', raw: head + '-', w }], w },
-      { parts: [{ ...p, s: shown, raw: tail, w: measure(p.font, shown) }], w: measure(p.font, shown), sp: 0, off: unit.off + head.length },
-    ];
+  for (let i = 1; i < bits.length; i++) {
+    const head = bits.slice(0, i).join('') + '-', tail = bits.slice(i).join(soft), rest = bits.slice(i).join('');
+    if (head.replace(/[^\p{L}]/gu, '').length < 3 || !rest) continue;
+    list.push({ head, w: measure(font, head), rest, raw: tail, tw: measure(font, rest), at: raw.length - tail.length });
   }
-  return null;
+  return list;
+}
+const headOf = (u, c) => ({ ...u, parts: [{ ...u.parts[0], s: c.head, raw: c.head, w: c.w }], w: c.w });
+const tailOf = (u, c) => ({ parts: [{ ...u.parts[0], s: c.rest, raw: c.raw, w: c.tw }], w: c.tw, sp: 0, off: u.off + c.at });
+
+const loneDash = u => u?.parts.length === 1 && u.parts[0].s === '–';
+
+// Fill each line in turn with as much as fits. Returns lines as lists of units.
+function fillLines(units, o, first) {
+  const { size, width, hyphens } = o;
+  const lines = [];
+  let line = [], used = 0, room = first;
+  const end = () => { lines.push(line); line = []; used = 0; room = width; };
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    const sp = line.length ? u.sp : 0;
+    // Keep a dash on the same line as the word before it.
+    const next = units[i + 1], dash = line.length && loneDash(next) ? next.sp + next.w : 0;
+    if (used + sp + u.w + dash <= room + 0.01) { line.push(u); used += sp + u.w; continue; }
+    if (dash && used + sp + u.w <= room + 0.01) { end(); i--; continue; }
+    const left = room - used - sp;
+    const cut = o.breakWords !== false && left > size * 1.2 ? cutsOf(u, hyphens).findLast(c => c.w <= left) : null;
+    if (cut) { line.push(headOf(u, cut)); units[i] = tailOf(u, cut); end(); i--; continue; }
+    if (line.length) { end(); i--; continue; }
+    // A single thing wider than the line, such as a web address: cut it where it fits.
+    const [a, b] = chop(u, room);
+    line.push(a); used = a.w;
+    if (b) { units[i] = b; end(); i--; }
+  }
+  if (line.length) lines.push(line);
+  return lines;
+}
+
+/* Choose all the breaks of a justified paragraph together (after Knuth and Plass), so that its gaps come out even.
+   A line costs the cube of how far its gaps are from a plain space, 1 being half a space wider or SHRINK narrower,
+   plus these penalties. Returns lines like fillLines, or null when some line can't be made to fit. */
+const SHRINK = 0.15;                                       // how much of a space a gap may give up
+const LOOSE = 6;                                           // wider lines are used only when nothing else fits
+const HYPHEN = 4, LADDER = 40, NAME = 40, SCRAP = 60, SHORT = 4;
+
+function fitLines(units, o, first) {
+  const { size, width, hyphens } = o, n = units.length;
+  // Running totals: the width with spaces, and the spaces alone.
+  const W = new Float64Array(n + 1), S = new Float64Array(n + 1);
+  let gaps = 0;
+  for (let j = 0; j < n; j++) {
+    const { w, sp } = units[j];
+    W[j + 1] = W[j] + sp + w; S[j + 1] = S[j] + sp;
+    if (sp) gaps++;
+  }
+  if (gaps * 2 < n - 1) return null;                       // Chinese or Japanese: no gaps to share out
+
+  // starts[j]: the cheapest way to begin a line at unit j, or at each cut inside it.
+  const starts = Array.from({ length: n + 1 }, () => []);
+  starts[0].push({ cost: 0, from: null, j: 0, cut: null, hy: false });
+  const reach = (from, j, cut, cost) => {
+    let to = null;
+    for (const s of starts[j]) if (s.cut === cut) to = s;
+    const hy = to ? to.hy : !!cut || units[j - 1].parts.at(-1).s.endsWith('-');
+    if (hy) cost += (cut ? HYPHEN : HYPHEN / 2) + (from.hy ? LADDER : 0);
+    if (!to) starts[j].push({ cost, from, j, cut, hy });
+    else if (cost < to.cost) { to.cost = cost; to.from = from; }
+  };
+
+  for (let i = 0; i < n; i++) for (const at of starts[i]) {
+    const room = at.from ? width : first;
+    const base = (at.cut ? at.cut.tw : units[i].w) - W[i + 1], s0 = S[i + 1];
+    let found = false, last = -1, lastCut = null, lastCost = 0;      // the fullest line, when all are too loose
+    const offer = (j, cut, spare, sp, extra) => {
+      const r = spare < 0 ? -spare / (sp * SHRINK || 1) : spare / (sp * 0.5 || size * 0.12);
+      if (r > LOOSE && found) return;
+      const cost = at.cost + r * r * r + extra;
+      if (r > LOOSE) { last = j; lastCut = cut; lastCost = cost; } else { found = true; reach(at, j, cut, cost); }
+    };
+    for (let j = i; j < n; j++) {
+      const spare = room - base - W[j + 1], sp = S[j + 1] - s0;
+      if (spare < -sp * SHRINK - 0.01) {
+        // This word is too much. Part of it may fit, or part of the one before if this is a dash.
+        const k = j > i && loneDash(units[j]) ? j - 1 : j, u = units[k];
+        if (k === i && at.cut) break;
+        const name = k && /^\p{Lu}/u.test(u.parts[0].s) && !/[.!?:…]["”’)\]]*$/.test(units[k - 1].parts.at(-1).s);
+        for (const c of cutsOf(u, hyphens)) {
+          const left = room - base - W[k + 1] + u.w - c.w, sp = S[k + 1] - s0;
+          if (left >= -sp * SHRINK - 0.01) offer(k, c, left, sp, name ? NAME : 0);
+        }
+        break;
+      }
+      if (j === n - 1) {
+        // The last line keeps plain spaces. It shouldn't be the end of a word, or next to nothing.
+        const cost = at.cost + (spare < 0 ? (spare / (sp * SHRINK || 1)) ** 2 : 0)
+          + (i === j && at.cut ? SCRAP : at.from && room - spare < size * 2 ? SHORT : 0);
+        if (!starts[n].length || cost < starts[n][0].cost) starts[n][0] = { cost, from: at, j: n, cut: null };
+        found = true;
+      } else if (!loneDash(units[j + 1])) offer(j + 1, null, spare, sp, 0);
+    }
+    if (!found && last >= 0) reach(at, last, lastCut, lastCost);
+  }
+
+  const lines = [];
+  for (let b = starts[n][0]; b?.from; b = b.from) {
+    const a = b.from, line = units.slice(a.j, b.j);
+    if (a.cut) line[0] = tailOf(units[a.j], a.cut);
+    if (b.cut) line.push(headOf(units[b.j], b.cut));
+    lines.unshift(line);
+  }
+  return lines.length ? lines : null;
 }
 
 // Break one block into lines: [{ segs: [[x, text, font, rise, link, width]], off }]
 function breakLines(block, o) {
-  const { size, family, width, indent = 0, align, justify, hyphens } = o;
+  const { size, family, width, indent = 0, align, justify } = o;
   const units = unitsOf(block, size, family);
   const lines = [];
-  let line = [], used = 0, room = width - indent;
-  const emit = last => {
-    if (!line.length) return;
-    const gaps = line.filter((u, i) => i && u.sp).length;
-    const spare = room - used;
-    const spread = justify && !last && gaps && spare / gaps < size * 0.7 ? spare / gaps : 0;
-    let x = (lines.length ? 0 : indent) + (align === 'c' ? spare / 2 : align === 'r' ? spare : 0);
+  const set = (line, last) => {
+    const start = lines.length ? 0 : indent;
+    let spare = width - start, gaps = 0;
+    line.forEach((u, i) => { spare -= u.w + (i ? u.sp : 0); if (i && u.sp) gaps++; });
+    // Gaps more than 1em wider than a space look like holes: such a line stays ragged.
+    const spread = justify && gaps && (spare < -0.01 || (!last && spare / gaps < size)) ? spare / gaps : 0;
+    let x = start + (align === 'c' ? spare / 2 : align === 'r' ? spare : 0);
     const segs = [];
     line.forEach((u, i) => {
       if (i && u.sp) x += u.sp + spread;
@@ -118,25 +225,17 @@ function breakLines(block, o) {
       }
     });
     lines.push({ segs, off: line[0].off });
-    line = []; used = 0; room = width;
   };
+  // Each stretch between forced breaks is set on its own.
   for (let i = 0; i < units.length; i++) {
-    const u = units[i];
-    if (u.nl) { emit(true); continue; }
-    const sp = line.length ? u.sp : 0;
-    // Keep a dash on the same line as the word before it.
-    const next = units[i + 1], dash = line.length && next?.parts.length === 1 && next.parts[0].s === '–' ? next.sp + next.w : 0;
-    if (used + sp + u.w + dash <= room + 0.01) { line.push(u); used += sp + u.w; continue; }
-    if (dash && used + sp + u.w <= room + 0.01) { emit(); i--; continue; }
-    const split = o.breakWords !== false && room - used - sp > size * 1.2 ? hyphenate(u, room - used - sp, hyphens) : null;
-    if (split) { line.push(split[0]); used += sp + split[0].w; units[i] = split[1]; emit(); i--; continue; }
-    if (line.length) { emit(); i--; continue; }
-    // A single thing wider than the line, such as a web address: cut it where it fits.
-    const cut = chop(u, room);
-    line.push(cut[0]); used = cut[0].w;
-    if (cut[1]) { units[i] = cut[1]; emit(); i--; }
+    if (units[i].nl) continue;
+    let j = i;
+    while (j < units.length && !units[j].nl) j++;
+    const some = units.slice(i, j), room = lines.length ? width : width - indent;
+    const broken = (justify && fitLines(some, o, room)) || fillLines(some, o, room);
+    broken.forEach((line, k) => set(line, k === broken.length - 1));
+    i = j;
   }
-  emit(true);
   return lines;
 }
 
@@ -178,6 +277,7 @@ export async function paginate(blocks, images, opt, alive = () => true) {
     }
     const b = blocks[i];
     if (!page || (b.brk && page.items.length)) open(i, 0);
+    if (b.k !== 'p') y = Math.ceil(y);
     const opening = b.brk || (b.k === 'h' && chapterTop(blocks, i));
 
     if (b.k === 'hr') {
@@ -232,7 +332,9 @@ export async function paginate(blocks, images, opt, alive = () => true) {
     });
     if (!lines.length) continue;
     const setApart = quote !== !!(blocks[i - 1]?.q && !blocks[i - 1]?.mark) || !!b.mark !== !!blocks[i - 1]?.mark;
-    if (y && setApart && blocks[i - 1]?.k === 'p') y = Math.min(rows, y + 0.5);
+    // Half a row before a list or quotation; what follows it goes back to whole rows.
+    if (y && setApart && blocks[i - 1]?.k === 'p') y += quote || b.mark ? 0.5 : y % 1 ? 0 : 1;
+    y = Math.min(rows, quote || b.mark ? y : Math.ceil(y));
     lines.forEach((l, n) => {
       const more = lines.length - n;
       const room = Math.floor(rows - y + 0.001);
